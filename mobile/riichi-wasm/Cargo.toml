@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Mortal の libriichi（AGPL-3.0-or-later）から、Mortal を動かすのに要る部分だけを写して
+# WebAssembly 用にしたクレート。pyo3 / numpy / rayon などは外してある。
+[package]
+name = "riichi-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+serde_with = { version = "3", default-features = false, features = ["macros"] }
+boomphf = { version = "0.6", default-features = false }
+byteorder = "1"
+ndarray = { version = "0.16", default-features = false, features = ["std"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+derivative = "2"
+# runtime-rng（実行時の getrandom）は wasm で使えないので、ビルド時に種を決める compile-time-rng にする。
+# ハッシュ表は sp 計算のメモ化にしか使わず、種は結果に影響しない
+ahash = { version = "0.8", default-features = false, features = ["std", "compile-time-rng"] }
+tinyvec = { version = "1", features = ["alloc", "serde", "rustc_1_57"] }
+wasm-bindgen = "=0.2.130"
+
+[features]
+sp_reproduce_cpp_ver = []
+
+# 単独のワークスペースにする（リポジトリ直下に Cargo のワークスペースは無い）
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

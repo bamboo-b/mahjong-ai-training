@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Mortal を Godot の中で動かす GDExtension。局面の追跡・観測づくりは mobile/riichi-wasm（libriichi の写し）を
+# そのまま使い、NN の推論は tract（Rust だけで書かれた ONNX ランタイム。Android へもそのまま持っていける）。
+[package]
+name = "mortal-gd"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "mortal_gd"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+riichi-wasm = { path = "../../../mobile/riichi-wasm" }
+anyhow = "1"
+# preserve_order: 反応 JSON のキーの並びを JS 版（mortal-worker.js）と同じにする
+serde_json = { version = "1", features = ["preserve_order"] }
+tract-onnx = "0.23"
+rand = "0.9"
+# experimental-threads: WorkerThreadPool など別スレッドから呼べるようにする
+godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
+
+# 単独のワークスペース（リポジトリ直下に Cargo のワークスペースは無い）
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+# panic = "abort" にはしない（Rust 側の panic で Godot ごと落とさないため）

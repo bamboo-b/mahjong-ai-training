@@ -1,0 +1,18 @@
+.godot/
+/android/
+/build/
+*.so
+*.dll
+*.apk
+*.aab
+*.keystore
+export_credentials.cfg
+/tests/out/
+# GDExtension のビルド結果（godot/native/mortal/build.sh が置く）と Rust の作業場所
+/addons/mortal/bin/
+/native/*/target/
+# モデル（godot/native/mortal/build.sh が mobile/model から写す）
+/models/
+*.onnx
+*.jks
+*.idsig

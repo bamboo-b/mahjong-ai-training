@@ -1,0 +1,35 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="麻雀AIトレーニング"
+run/main_scene="res://scenes/title.tscn"
+run/main_scene.mortal_probe="res://scenes/mortal_probe.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://icon.png"
+boot_splash/bg_color=Color(0.043137256, 0.12156863, 0.09411765, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+MortalAI="*res://core/mortal_client.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[rendering]
+
+environment/defaults/default_clear_color=Color(0.05, 0.13, 0.1, 1)
+
+renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true
+
+[gui]
+
+theme/custom_font="res://assets/fonts/ZenKakuGothicNew-Bold.ttf"

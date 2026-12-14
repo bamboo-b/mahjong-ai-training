@@ -1,0 +1,12 @@
+; Mortal（麻雀 AI）を動かす GDExtension。ソースは godot/native/mortal/（Rust）。
+; ライブラリは godot/native/mortal/build.sh が bin/ に置く（git には入れない）。
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = 4.7
+reloadable = false
+
+[libraries]
+windows.debug.x86_64 = "res://addons/mortal/bin/mortal_gd.dll"
+windows.release.x86_64 = "res://addons/mortal/bin/mortal_gd.dll"
+android.debug.arm64 = "res://addons/mortal/bin/libmortal_gd.so"
+android.release.arm64 = "res://addons/mortal/bin/libmortal_gd.so"

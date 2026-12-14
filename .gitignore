@@ -1,0 +1,12 @@
+# 素材・モデル・ビルド結果は含めない（README を参照）
+godot/assets/
+godot/models/
+godot/icon*.png
+godot/build/
+godot/.godot/
+target/
+*.onnx
+*.apk
+*.aab
+*.keystore
+*.jks
