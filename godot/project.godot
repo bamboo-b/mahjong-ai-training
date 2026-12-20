@@ -3,17 +3,19 @@ config_version=5
 
 [application]
 
-config/name="麻雀AIトレーニング"
+config/name="ぼいぼまーじゃん"
 run/main_scene="res://scenes/title.tscn"
 run/main_scene.mortal_probe="res://scenes/mortal_probe.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.png"
 boot_splash/bg_color=Color(0.043137256, 0.12156863, 0.09411765, 1)
-boot_splash/show_image=false
+boot_splash/image="res://assets/ui/splash.png"
+boot_splash/fullsize=true
 
 [autoload]
 
 MortalAI="*res://core/mortal_client.gd"
+MiaiAI="*res://core/mikiri_client.gd"
 
 [display]
 

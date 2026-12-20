@@ -81,6 +81,41 @@ static func toMjai(G, viewer: int) -> Array:
 	if out.size() and out[out.size() - 1].type == "reach_accepted": out.pop_back()
 	return out
 
+## Miai（Mikiri）の答え {reply, top_k: [{mjai}]} を、エンジンの行動に直す。
+## reply は素の mjai（リーチは {"type":"reach"} だけ）なので、Mortal の形（reach に pai・chi に variant・kan）に直して fromMortalAct に渡す。
+## 使えない答え（九種九牌の流局など）なら、top_k の次の候補を使う
+static func fromMikiri(r: Dictionary, kind: String, data = null):
+	var cands := [r.get("reply")]
+	for c in r.get("top_k", []):
+		cands.append(c.get("mjai"))
+	for a in cands:
+		if not (a is Dictionary):
+			continue
+		var m = a.duplicate()
+		match a.type:
+			"reach":   # 宣言と一緒に選んだ打牌は top_k の reach_dahai にある
+				m = null
+				for c in r.get("top_k", []):
+					if c.get("mjai") is Dictionary and c.mjai.type == "reach_dahai":
+						m = {"type": "reach", "pai": c.mjai.pai}
+						break
+			"reach_dahai":
+				m = {"type": "reach", "pai": a.pai}
+			"ankan":
+				m = {"type": "kan", "pai": a.consumed[0]}
+			"kakan":
+				m = {"type": "kan", "pai": a.pai}
+			"chi":
+				m.variant = chiVariant(a)
+		var out = fromMortalAct(m, kind, data)
+		if out != null:
+			return out
+	return null
+
+## mjai の chi {pai, consumed} → low / mid / high
+static func chiVariant(a: Dictionary) -> String:
+	return Mj.chiVariantOf(tileFromMjai(a.pai), [tileFromMjai(a.consumed[0]), tileFromMjai(a.consumed[1])])
+
 # サーバーの /act の答え（mjai 風）を、エンジンの行動に直す。kind は 'turn'（自分の手番）か 'call'（他家の打牌 data.k への反応）
 static func fromMortalAct(a, kind: String, data = null):
 	if a == null or not (a is Dictionary): return null

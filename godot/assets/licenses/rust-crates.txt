@@ -1,0 +1,170 @@
+Rust crates used to build libmortal_gd.so (Android; includes build-time crates).
+Each crate is used under the license shown (where there is a choice, MIT or Apache-2.0).
+Apache-2.0: see Apache-2.0.txt. MIT: text below. Source of every crate: https://crates.io/crates/<name>
+
+adler2 2.0.1 — 0BSD OR MIT OR Apache-2.0 — Jonas Schievink <jonasschievink@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>
+ahash 0.8.15 — MIT OR Apache-2.0 — Tom Kaitchuck <Tom.Kaitchuck@gmail.com>
+anyhow 1.0.105 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+anymap3 1.1.0 — BlueOak-1.0.0 OR MIT OR Apache-2.0 — Olivier 'reivilibre' (fork maintainer) <contact@librepush.net>, Chris Morgan (original author) <rust@chrismorgan.info>
+autocfg 1.5.1 — Apache-2.0 OR MIT — Josh Stone <cuviper@gmail.com>
+bit-set 0.11.1 — Apache-2.0 OR MIT — Alexis Beingessner <a.beingessner@gmail.com>
+bit-vec 0.10.2 — Apache-2.0 OR MIT — Alexis Beingessner <a.beingessner@gmail.com>
+bitflags 2.13.2 — MIT OR Apache-2.0 — The Rust Project Developers
+boomphf 0.6.0 — MIT — Patrick Marks <pmarks@gmail.com>
+borsh 1.8.1 — MIT OR Apache-2.0 — Near Inc <hello@near.org>
+borsh-derive 1.8.1 — Apache-2.0 — Near Inc <hello@nearprotocol.com>
+bumpalo 3.20.4 — MIT OR Apache-2.0 — Nick Fitzgerald <fitzgen@gmail.com>
+byteorder 1.5.1 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com>
+bytes 1.12.2 — MIT — Carl Lerche <me@carllerche.com>, Sean McArthur <sean@seanmonstar.com>
+cc 1.12.0 — MIT OR Apache-2.0
+cfg-if 1.0.5 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com>
+cfg_aliases 0.2.2 — MIT — Zicklag <zicklag@katharostech.com>
+chacha20 0.10.2 — MIT OR Apache-2.0 — RustCrypto Developers
+const-random 0.1.20 — MIT OR Apache-2.0 — Tom Kaitchuck <Tom.Kaitchuck@gmail.com>
+const-random-macro 0.1.18 — MIT OR Apache-2.0 — Tom Kaitchuck <Tom.Kaitchuck@gmail.com>
+crc32fast 1.5.6 — MIT OR Apache-2.0 — Sam Rijs <srijs@airpost.net>, Alex Crichton <alex@alexcrichton.com>
+crossbeam-deque 0.8.8 — MIT OR Apache-2.0
+crossbeam-epoch 0.9.21 — MIT OR Apache-2.0
+crossbeam-utils 0.8.23 — MIT OR Apache-2.0
+crunchy 0.2.4 — MIT — Eira Fransham <jackefransham@gmail.com>
+darling 0.24.1 — MIT — Ted Driggs <ted.driggs@outlook.com>
+darling_core 0.24.1 — MIT — Ted Driggs <ted.driggs@outlook.com>
+darling_macro 0.24.1 — MIT — Ted Driggs <ted.driggs@outlook.com>
+derivative 2.2.0 — MIT/Apache-2.0 — mcarton <cartonmartin+git@gmail.com>
+derive-new 0.7.0 — MIT — Nick Cameron <nrc@ncameron.org>
+downcast-rs 2.0.2 — MIT OR Apache-2.0
+dyn-clone 1.0.20 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+dyn-hash 1.0.0 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+either 1.19.0 — MIT OR Apache-2.0
+equivalent 1.0.3 — Apache-2.0 OR MIT
+erased-serde 0.4.11 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+errno 0.3.15 — MIT OR Apache-2.0 — Chris Wong <lambda.fairy@gmail.com>, Dan Gohman <dev@sunfishcode.online>
+filetime 0.2.30 — MIT/Apache-2.0 — Alex Crichton <alex@alexcrichton.com>
+find-msvc-tools 0.1.16 — MIT OR Apache-2.0
+flate2 1.1.11 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com>, Josh Triplett <josh@joshtriplett.org>
+float-ord 0.3.2 — MIT / Apache-2.0 — Michael Howell <michael@notriddle.com>
+foldhash 0.2.0 — Zlib — Orson Peters <orsonpeters@gmail.com>
+gdextension-api 0.5.1 — MPL-2.0
+getrandom 0.3.4 — MIT OR Apache-2.0 — The Rand Project Developers
+getrandom 0.4.3 — MIT OR Apache-2.0 — The Rand Project Developers
+glam 0.32.1 — MIT OR Apache-2.0 — Cameron Hart <cameron.hart@gmail.com>
+godot 0.5.6 — MPL-2.0 — Bromeon, godot-rust contributors
+godot-bindings 0.5.6 — MPL-2.0
+godot-cell 0.5.6 — MPL-2.0
+godot-codegen 0.5.6 — MPL-2.0
+godot-core 0.5.6 — MPL-2.0
+godot-ffi 0.5.6 — MPL-2.0
+godot-macros 0.5.6 — MPL-2.0
+half 2.7.1 — MIT OR Apache-2.0 — Kathryn Long <squeeself@gmail.com>
+hashbrown 0.16.1 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com>
+hashbrown 0.17.2 — MIT OR Apache-2.0
+heck 0.5.0 — MIT OR Apache-2.0
+ident_case 1.0.1 — MIT/Apache-2.0 — Ted Driggs <ted.driggs@outlook.com>
+indexmap 2.14.2 — Apache-2.0 OR MIT
+inventory 0.3.25 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+itertools 0.15.0 — MIT OR Apache-2.0 — bluss
+itoa 1.0.19 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+lazy_static 1.5.1 — MIT OR Apache-2.0 — Marvin Löbel <loebel.marvin@gmail.com>
+libc 0.2.191 — MIT OR Apache-2.0
+libm 0.2.16 — MIT — Alex Crichton <alex@alexcrichton.com>, Amanieu d'Antras <amanieu@gmail.com>, Jorge Aparicio <japaricious@gmail.com>, Trevor Gross <tg@trevorgross.com>
+linux-raw-sys 0.12.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — Dan Gohman <dev@sunfishcode.online>
+lock_api 0.5.0 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com>
+log 0.4.35 — MIT OR Apache-2.0 — The Rust Project Developers
+maplit 1.0.2 — MIT/Apache-2.0 — bluss
+matrixmultiply 0.3.11 — MIT/Apache-2.0 — bluss, R. Janis Goldschmidt
+memchr 2.8.3 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com>, bluss
+memmap2 0.9.12 — MIT OR Apache-2.0 — Dan Burkert <dan@danburkert.com>, Yevhenii Reizner <razrfalcon@gmail.com>, The Contributors
+metrics 0.24.6 — MIT — Toby Lawrence <toby@nuclearfurnace.com>
+minijinja 3.1.0 — Apache-2.0 — Armin Ronacher <armin.ronacher@active-4.com>
+miniz_oxide 0.9.1 — MIT OR Zlib OR Apache-2.0 — Frommi <daniil.liferenko@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>, Rich Geldreich richgel99@gmail.com
+nanoserde 0.2.1 — MIT OR Apache-2.0 — makepad <info@makepad.nl>, Fedor <not.fl3@gmail.com>
+nanoserde-derive 0.2.1 — MIT — Makepad <info@makepad.nl>, Fedor <not.fl3@gmail.com>
+ndarray 0.16.1 — MIT OR Apache-2.0 — Ulrik Sverdrup "bluss", Jim Turner
+ndarray 0.17.2 — MIT OR Apache-2.0 — Ulrik Sverdrup "bluss", Jim Turner
+nom 8.0.0 — MIT — contact@geoffroycouprie.com
+nom-language 0.1.0 — MIT — contact@geoffroycouprie.com
+num-bigint 0.4.8 — MIT OR Apache-2.0 — The Rust Project Developers
+num-complex 0.4.6 — MIT OR Apache-2.0 — The Rust Project Developers
+num-integer 0.1.47 — MIT OR Apache-2.0 — The Rust Project Developers
+num-rational 0.4.2 — MIT OR Apache-2.0 — The Rust Project Developers
+num-traits 0.2.19 — MIT OR Apache-2.0 — The Rust Project Developers
+once_cell 1.21.4 — MIT OR Apache-2.0 — Aleksey Kladov <aleksey.kladov@gmail.com>
+parking_lot 0.13.0 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com>
+parking_lot_core 0.10.0 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com>
+pastey 0.2.3 — MIT OR Apache-2.0 — Aditya Kumar <git@adityais.dev>, David Tolnay <dtolnay@gmail.com>
+ppv-lite86 0.2.21 — MIT OR Apache-2.0 — The CryptoCorrosion Contributors
+primal-check 0.3.4 — MIT OR Apache-2.0 — Huon Wilson <dbau.pp@gmail.com>
+proc-macro-crate 3.5.0 — MIT OR Apache-2.0 — Bastian Köcher <git@kchr.de>
+proc-macro2 1.0.107 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>, Alex Crichton <alex@alexcrichton.com>
+prost 0.14.6 — Apache-2.0 — Dan Burkert <dan@danburkert.com>, Lucio Franco <luciofranco14@gmail.com>, Casper Meijn <casper@meijn.net>, Tokio Contributors <team@tokio.rs>
+prost-derive 0.14.6 — Apache-2.0 — Dan Burkert <dan@danburkert.com>, Lucio Franco <luciofranco14@gmail.com>, Casper Meijn <casper@meijn.net>, Tokio Contributors <team@tokio.rs>
+quote 1.0.47 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+rand 0.10.4 — MIT OR Apache-2.0 — The Rand Project Developers, The Rust Project Developers
+rand 0.9.5 — MIT OR Apache-2.0 — The Rand Project Developers, The Rust Project Developers
+rand_chacha 0.9.0 — MIT OR Apache-2.0 — The Rand Project Developers, The Rust Project Developers, The CryptoCorrosion Contributors
+rand_core 0.10.1 — MIT OR Apache-2.0 — The Rand Project Developers
+rand_core 0.6.4 — MIT OR Apache-2.0 — The Rand Project Developers, The Rust Project Developers
+rand_core 0.9.5 — MIT OR Apache-2.0 — The Rand Project Developers, The Rust Project Developers
+rand_distr 0.6.0 — MIT OR Apache-2.0 — The Rand Project Developers
+rapidhash 4.5.1 — MIT OR Apache-2.0 — Liam Gray <gmail@liamg.me>
+rawpointer 0.2.1 — MIT/Apache-2.0 — bluss
+rayon 1.12.0 — MIT OR Apache-2.0
+rayon-core 1.13.0 — MIT OR Apache-2.0
+rustfft 6.4.1 — MIT OR Apache-2.0 — Allen Welkie <allen.welkie at gmail>, Elliott Mahler <join.together at gmail>
+rustix 1.1.6 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>
+rustversion 1.0.23 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+same-file 1.0.6 — Unlicense/MIT — Andrew Gallant <jamslam@gmail.com>
+scopeguard 1.2.0 — MIT OR Apache-2.0 — bluss
+serde 1.0.229 — MIT OR Apache-2.0 — Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
+serde_core 1.0.229 — MIT OR Apache-2.0 — Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
+serde_derive 1.0.229 — MIT OR Apache-2.0 — Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
+serde_json 1.0.154 — MIT OR Apache-2.0
+serde_with 3.25.0 — MIT OR Apache-2.0 — Jonas Bushart, Marcin Kaźmierczak
+serde_with_macros 3.25.0 — MIT OR Apache-2.0 — Jonas Bushart
+shlex 2.0.1 — MIT OR Apache-2.0 — comex <comexk@gmail.com>, Fenhl <fenhl@fenhl.net>, Adrian Taylor <adetaylor@chromium.org>, Alex Touchet <alextouchet@outlook.com>, Daniel Parks <dp+git@oxidized.org>, Garrett Berg <googberg@gmail.com>
+simd-adler32 0.3.10 — MIT — Marvin Countryman <me@maar.vin>
+smallvec 1.16.6 — MIT OR Apache-2.0 — The Servo Project Developers
+strength_reduce 0.2.4 — MIT OR Apache-2.0 — Elliott Mahler <join.together@gmail.com>
+string-interner 0.20.0 — MIT/Apache-2.0 — Robbepop
+strsim 0.11.1 — MIT — Danny Guo <danny@dannyguo.com>, maxbachmann <oss@maxbachmann.de>
+syn 1.0.109 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+syn 2.0.119 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+syn 3.0.10 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+tar 0.4.46 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com>
+tiny-keccak 2.0.2 — CC0-1.0 — debris <marek.kotewicz@gmail.com>
+tinyvec 1.13.3 — Zlib OR Apache-2.0 OR MIT — Lokathor <zefria@gmail.com>
+toml_datetime 1.1.3+spec-1.1.0 — MIT OR Apache-2.0
+toml_edit 0.25.21+spec-1.1.0 — MIT OR Apache-2.0
+toml_parser 1.1.7+spec-1.1.0 — MIT OR Apache-2.0
+tract-core 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>
+tract-data 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>
+tract-extra 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>
+tract-hir 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>
+tract-linalg 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>
+tract-nnef 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>
+tract-onnx 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>
+tract-onnx-opl 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>
+tract-transformers 0.23.11 — MIT OR Apache-2.0 — Mathieu Poumeyrol <kali@zoy.org>, Louis Chouraki <louis.chouraki@sonos.com>
+transpose 0.2.3 — MIT OR Apache-2.0 — Elliott Mahler <join.together@gmail.com>
+typeid 1.0.3 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>
+unicode-ident 1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0 — David Tolnay <dtolnay@gmail.com>
+venial 0.6.1 — MIT — Olivier Faure <olivier.cj.faure@gmail.com>
+version_check 0.9.5 — MIT/Apache-2.0 — Sergio Benitez <sb@sergio.bz>
+walkdir 2.5.1 — Unlicense/MIT — Andrew Gallant <jamslam@gmail.com>
+wasm-bindgen 0.2.130 — MIT OR Apache-2.0 — The wasm-bindgen Developers
+wasm-bindgen-macro 0.2.130 — MIT OR Apache-2.0 — The wasm-bindgen Developers
+wasm-bindgen-macro-support 0.2.130 — MIT OR Apache-2.0 — The wasm-bindgen Developers
+wasm-bindgen-shared 0.2.130 — MIT OR Apache-2.0 — The wasm-bindgen Developers
+winnow 1.0.5 — MIT
+wyhash 0.5.0 — MIT OR Apache-2.0 — Diego Barrios Romero <eldruin@gmail.com>
+xattr 1.7.0 — MIT OR Apache-2.0 — Steven Allen <steven@stebalien.com>
+zerocopy 0.8.66 — BSD-2-Clause OR Apache-2.0 OR MIT
+zerocopy-derive 0.8.66 — BSD-2-Clause OR Apache-2.0 OR MIT
+zmij 1.0.23 — MIT — David Tolnay <dtolnay@gmail.com>
+
+---- MIT License (copyright holders: the authors listed above) ----
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

@@ -1,5 +1,6 @@
 # 素材・モデル・ビルド結果は含めない（README を参照）
-godot/assets/
+godot/assets/*
+!godot/assets/licenses/
 godot/models/
 godot/icon*.png
 godot/build/

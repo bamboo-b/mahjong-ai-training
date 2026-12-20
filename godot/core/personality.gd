@@ -46,6 +46,13 @@ const STYLES := {
 	"himari": {"brain": "s42", "style": {}},                                              # 素の Mortal
 }
 
+## Miai（Mikiri）が打つときの bot（mikiri.json の順位点の重み。A = 1 位重視、B = 素、C = ラス回避）。
+## Miai には Mortal 用の補正（bias・safe・ライバル・接待）は効かないので、キャラの癖はこれだけ
+const MIAI_BOT := {"ouroboros": "A", "ananta": "C"}
+
+static func miai_bot(key: String) -> String:
+	return MIAI_BOT.get(brain_of(key), "B")
+
 ## 対局ごとの相手: 席 → 相手の席（ライバル・接待のキャラだけ）
 static var targets := {}
 

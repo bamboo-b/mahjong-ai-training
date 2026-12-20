@@ -563,6 +563,8 @@ static func _all(fs: Array) -> Array:
 # 1局を打つ。戻り値は winRon / winTsumo / ryuukyoku の結果
 func playHand() -> Dictionary:
 	setupHand(); _render()
+	if _hook("dealt") != null:   # 配牌の演出を待つ
+		await _hook("dealt").call()
 	var p := dealer
 	var mode := "draw" # draw：山からツモ / rinshan：嶺上牌をツモ / call：鳴いたあと（ツモなしで切る）
 	while true:
@@ -614,6 +616,8 @@ func playHand() -> Dictionary:
 			mode = "rinshan"; continue
 		var declared := discard(p, act.k, bool(act.get("riichi", false)), act.get("red"))
 		_render()
+		if declared and _hook("riichi") != null:   # リーチの演出（カットイン）を待つ
+			await _hook("riichi").call(p)
 		var ron = await checkRon(p, act.k, false, bool(P.discards[P.discards.size() - 1].red))
 		if ron != null: return ron
 		if declared:
@@ -783,6 +787,6 @@ func checkReds() -> String:
 		for d in P.discards:
 			if d.get("red", false) and not d.get("called", false): n[redSuit(d.k)] += 1
 		for m in P.melds:
-			if int(m.get("reds", 0)) > 0: n[redSuit(m.k)] += int(m.reds)
+			if int(m.get("reds", 0)) > 0: n[int(m.k) / 9] += int(m.reds)  # 鳴いた牌が 5 でないチー（赤5を使った 3-4-5 など）もあるので、牌の色で数える
 	if n != [1, 1, 1]: return "赤5の数が合わない: %s" % str(n)
 	return ""

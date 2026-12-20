@@ -4,6 +4,8 @@ extends Control
 ## 確認用の引数（`--` のあと）:
 ##   --shot=path.png  数秒後（--shot-at=秒）か、自分の手番で Mortal の推奨が出たとき（--shot-on-turn）の画面を保存して終わる
 ##   --auto           自分の席も自動で打つ
+##   --opp-ai=miai    相手の AI（mortal / miai / mix）
+##   --teacher=miai   アドバイスの AI（mortal / miai / both）
 ##   --panel / --no-panel / --settings  アドバイザー欄・設定を開いた状態で始める
 
 const HUMAN := 0
@@ -16,12 +18,13 @@ const SETTINGS_PATH := "user://settings.cfg"
 @onready var actions: HBoxContainer = $Actions
 @onready var status_label: Label = $Advice
 @onready var mortal: MortalClient = MortalAI  ## タイトル画面のうちから読み込んでいる
+@onready var miai: MikiriClient = MiaiAI      ## 相手の AI のもう1つ（Miai）。PC・スマホだけ
 @onready var result: PanelContainer = $Result
 @onready var result_text: RichTextLabel = $Result/V/Text
 @onready var result_next: Button = $Result/V/Next
 
 var G: MjGame
-var settings := {"advice": true, "hint": true, "open": false, "mortal": true, "level": "normal", "speed": 0.55, "tg_dim": true, "aka": true, "length": 1, "chara": 0, "hands": true, "tips": true, "rival": "random", "settai": "you"}
+var settings := {"advice": true, "hint": true, "open": false, "mortal": true, "level": "normal", "speed": 0.55, "tg_dim": true, "aka": true, "length": 1, "chara": 0, "hands": true, "tips": true, "rival": "random", "settai": "you", "opp_ai": "mortal", "teacher": "mortal"}
 ## 手牌の横の切り替え。call は on（鳴く・聞く）/ off（鳴きなし）/ mortal（Mortal が鳴くと判断したときだけ聞く）
 var autos := {"win": false, "call": "on", "giri": false}
 var stats := {"n": 0, "match": 0}
@@ -30,6 +33,7 @@ var riichi_mode := false
 var analysis = null       ## G.analyze(HUMAN)（自分の手番だけ）
 var mortal_res = null     ## Mortal の /evaluate の答え（いまの pending に対するもの）
 var mortal_loading := false
+var miai_res = null       ## 先生「両方」のとき、Miai の /evaluate と同じ形の答え（棒グラフの2本目）
 var mortal_off := false   ## 相手の問い合わせが失敗した（簡易AIで代打ち中）
 var _seen := 0            ## 演出を出した events の数
 var _shot := ""
@@ -47,12 +51,14 @@ var _t := 0.0
 var drawer: PanelContainer
 var panel_rt: RichTextLabel
 var mini_rt: RichTextLabel
+var legend_rt: RichTextLabel
 var score_pop: PanelContainer
 var score_rt: RichTextLabel
 var score_flip := false  ## 点数表を自分と逆（子なら親）の表にする
 var score_fu := false    ## 点数表の欄で符の表を見せる
 var topbar: HBoxContainer
 var autos_box: VBoxContainer
+var waits_btn: Button   ## 押しているあいだだけ今の待ちを出す（テンパイのときだけ見える）
 var settings_pop: PanelContainer
 var toast_label: Label
 var confirm: ConfirmationDialog
@@ -83,6 +89,10 @@ func _ready() -> void:
 			_auto = true
 		elif a == "--hanchan":  # 確認用：設定を保存せずに半荘戦にする
 			settings.length = 2
+		elif a.begins_with("--opp-ai="):  # 確認用：相手の AI（mortal / miai / mix）を設定を保存せずに
+			settings.opp_ai = a.substr(9)
+		elif a.begins_with("--teacher="):
+			settings.teacher = a.substr(10)
 		elif a.begins_with("--speed="):  # 確認用：AI の考える間（秒）
 			settings.speed = float(a.substr(8))
 		elif a.begins_with("--shot-when="):
@@ -130,6 +140,10 @@ func _process(d: float) -> void:
 	if _panel_dirty:
 		_panel_dirty = false
 		_refresh_panels()
+	if waits_btn.visible != board.waits_ready:
+		waits_btn.visible = board.waits_ready
+		if not waits_btn.visible:
+			board.waits_hold = false
 	if status_label.text != mortal.status:
 		status_label.text = mortal.status
 	status_label.visible = not mortal.status.begins_with("この端末で計算") and not mortal.status.begins_with("PC の")
@@ -137,6 +151,7 @@ func _process(d: float) -> void:
 	if _shot == "":
 		return
 	var on_turn := _shot_at < 0.0 and pending != null and mortal_res != null and _t > 1.0 and not _shot_result
+	on_turn = on_turn and (settings.teacher != "both" or miai_res != null)
 	if _shot_result:
 		on_turn = result.visible and not result_next.disabled and _stamp_settled()
 	elif _shot_when == "riichi":
@@ -168,6 +183,13 @@ func _build_ui() -> void:
 	mini_rt.autowrap_mode = TextServer.AUTOWRAP_OFF
 	mini_rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(mini_rt)
+	legend_rt = _rich(15)   # 先生「両方」のとき、手牌の上の2本の棒の見分け方
+	legend_rt.autowrap_mode = TextServer.AUTOWRAP_OFF
+	legend_rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	legend_rt.size = Vector2(220, 30)
+	legend_rt.text = "[bgcolor=#0d1f18cc] [color=#e07a52]■[/color] Mortal　[color=#4f8fe6]■[/color] Miai [/bgcolor]"
+	legend_rt.visible = false
+	add_child(legend_rt)
 	# 右上のボタン
 	topbar = HBoxContainer.new()
 	topbar.add_theme_constant_override("separation", 8)
@@ -204,6 +226,14 @@ func _build_ui() -> void:
 	autos_box.add_theme_constant_override("separation", 6)
 	add_child(autos_box)
 	_build_autos()
+	waits_btn = Button.new()
+	waits_btn.text = "待ち"
+	waits_btn.custom_minimum_size = Vector2(96, 52)
+	UI.style_button(waits_btn, "", 19, 52)
+	waits_btn.visible = false
+	waits_btn.button_down.connect(func(): board.waits_hold = true; board.dirty = true)
+	waits_btn.button_up.connect(func(): board.waits_hold = false; board.dirty = true)
+	add_child(waits_btn)
 	_build_settings()
 	toast_label = Label.new()
 	toast_label.add_theme_font_size_override("font_size", 19)
@@ -261,8 +291,8 @@ func _build_autos() -> void:
 	for c in autos_box.get_children():
 		autos_box.remove_child(c)
 		c.queue_free()
-	var call_label: String = {"on": "鳴きあり", "off": "鳴きなし", "mortal": "鳴き：Mortal"}[autos.call]
-	for e in [["自動和了", "win", autos.win], [call_label, "call", autos.call != "off"], ["ツモ切り", "giri", autos.giri]]:
+	var call_label: String = {"on": "鳴きあり", "off": "鳴きなし", "mortal": "鳴き：" + teacher()}[autos.call]
+	for e in [["自動和了", "win", autos.win], [call_label, "call", autos.call != "on"], ["ツモ切り", "giri", autos.giri]]:
 		var b := Button.new()
 		b.text = e[0]
 		b.custom_minimum_size = Vector2(AUTOS_W, 52)
@@ -377,7 +407,7 @@ func _build_settings() -> void:
 	section.call("アドバイス")
 	check.call("アドバイスを表示", settings.advice, func(on): _set_opt("advice", on))
 	check.call("おすすめ牌を手牌で示す", settings.hint, func(on): _set_opt("hint", on))
-	check.call("Mortal に聞く", settings.mortal, func(on):
+	check.call(teacher() + " に聞く", settings.mortal, func(on):
 		_set_opt("mortal", on)
 		if on and pending != null and pending.kind != "ron":
 			_ask_mortal(pending))
@@ -389,10 +419,13 @@ func _build_settings() -> void:
 	check.call("赤ドラあり（次の対局から）", settings.aka, func(on): _set_opt("aka", on))
 	v.add_child(_chara_row())
 	v.add_child(_segment("対局（次から）", [["東風戦", 1], ["半荘戦", 2]], "length"))
-	v.add_child(_segment("相手の強さ", [["やさしい", "easy"], ["ふつう", "normal"], ["強い", "strong"], ["最強", "max"]], "level"))
+	if miai.available():
+		v.add_child(_segment("相手のAI（次から）", [["Mortal", "mortal"], ["Miai", "miai"], ["まぜる", "mix"]], "opp_ai"))
+		v.add_child(_segment("アドバイスのAI（次から）", [["Mortal", "mortal"], ["Miai", "miai"], ["両方", "both"]], "teacher"))
+	v.add_child(_segment("相手の強さ（Mortal）", [["やさしい", "easy"], ["ふつう", "normal"], ["強い", "strong"], ["最強", "max"]], "level"))
 	v.add_child(_segment("ライバルの相手", [["あなた", "you"], ["ランダム", "random"]], "rival"))
 	v.add_child(_segment("接待の相手", [["あなた", "you"], ["ランダム", "random"]], "settai"))
-	v.add_child(_segment("AIの速さ", [["ゆっくり", 0.95], ["ふつう", 0.55], ["速い", 0.2]], "speed"))
+	v.add_child(_segment("AIの速さ", [["じっくり", 1.6], ["ゆっくり", 0.95], ["ふつう", 0.55], ["速い", 0.2]], "speed"))
 	section.call("音")
 	check.call("BGM", sound.opt.bgm, func(on): sound.set_opt("bgm", on))
 	var sget := func(k): return sound.opt[k]
@@ -427,7 +460,7 @@ func _build_settings() -> void:
 	sl.value_changed.connect(func(x): sound.set_opt("volume", x / 100.0))
 	hv.add_child(sl)
 	v.add_child(hv)
-	var note := UI.label("ルール：東風戦・半荘戦（30,000点返し。届かなければ南入・西入のサドンデス、オーラスは親トップで終了）／鳴き・カンあり（喰いタンあり）／赤ドラは各色の5に1枚／持ち点25,000。相手の3人もアドバイザーも麻雀AI「Mortal」です。\n声：VOICEVOX:ずんだもん・VOICEVOX:春日部つむぎ・VOICEVOX:東北きりたん・VOICEVOX:四国めたん・VOICEVOX:東北ずん子・VOICEVOX:東北イタコ・VOICEVOX:WhiteCUL・VOICEVOX:あんこもん・VOICEVOX:冥鳴ひまり", 16, UI.SUB, false)
+	var note := UI.label("ルール：東風戦・半荘戦（30,000点返し。届かなければ南入・西入のサドンデス、オーラスは親トップで終了）／鳴き・カンあり（喰いタンあり）／赤ドラは各色の5に1枚／持ち点25,000。アドバイザーは麻雀AI「Mortal」か「Miai」、相手の3人は「Mortal」か「Miai」（Miai Mahjong by nanomena, https://riichi.miai.moe/ 。モデルは Miai Model License 1.0）です。\n声：VOICEVOX:ずんだもん・VOICEVOX:春日部つむぎ・VOICEVOX:東北きりたん・VOICEVOX:四国めたん・VOICEVOX:東北ずん子・VOICEVOX:東北イタコ・VOICEVOX:WhiteCUL・VOICEVOX:あんこもん・VOICEVOX:冥鳴ひまり", 16, UI.SUB, false)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(300, 0)
 	v.add_child(note)
@@ -604,7 +637,10 @@ func _layout() -> void:
 	actions.size = Vector2(bw - autos_r - 30, 56)
 	actions.position = Vector2(autos_r + 14, hand_top - 64 - (Board.BAR_H + 14.0 if not board.rec_pcts.is_empty() else 0.0))
 	mini_rt.position = Vector2(autos_r + 14, hand_top - 40)
+	legend_rt.position = Vector2(autos_box.position.x, autos_box.position.y - 34)
 	_set_waits_bottom()
+	waits_btn.reset_size()
+	waits_btn.position = Vector2(bw - waits_btn.size.x - 14 - safe.right, actions.position.y - waits_btn.size.y - 10)
 	mini_rt.size = Vector2(maxf(200, bw - autos_r - 34), 34)
 	if score_pop.visible:
 		score_pop.reset_size()
@@ -654,6 +690,7 @@ func _refresh_panels() -> void:
 	if drawer_open:
 		AdvisorView.write_panel(panel_rt, self)
 	mini_rt.visible = AdvisorView.write_mini(mini_rt, self)
+	legend_rt.visible = not board.rec_pcts2.is_empty() and board.can_discard
 	if score_pop.visible:
 		AdvisorView.write_score_table(score_rt, self)
 	_layout()
@@ -664,6 +701,7 @@ func new_game() -> void:
 	riichi_mode = false
 	analysis = null
 	mortal_res = null
+	miai_res = null
 	mortal_loading = false
 	stats = {"n": 0, "match": 0}
 	result.hide()
@@ -675,10 +713,11 @@ func new_game() -> void:
 	board.can_discard = false
 	Cast.pick(int(settings.chara), true)   # 相手の3人は対局ごとにランダム
 	Personality.pick_targets(Cast.seats, HUMAN, {"rival": settings.rival, "settai": settings.settai})   # ライバル・接待の相手
+	_pick_miai()
 	if sound.opt.bgm:
 		sound.bgm_start()   # 終局の決め台詞で止めた曲を戻す
 	var g := MjGame.new({"humanSeat": HUMAN, "names": Cast.names(), "hooks": {}, "aka": settings.aka, "length": int(settings.length), "extend": true})
-	g.hooks = {"render": _h_render.bind(g), "sleep": _h_sleep.bind(g), "human": _h_human.bind(g), "ai": _h_ai.bind(g)}
+	g.hooks = {"render": _h_render.bind(g), "sleep": _h_sleep.bind(g), "human": _h_human.bind(g), "ai": _h_ai.bind(g), "riichi": _h_riichi.bind(g), "dealt": _h_dealt.bind(g)}
 	G = g
 	board.game = G
 	board.open_hands = settings.open
@@ -690,6 +729,7 @@ func new_game() -> void:
 # 終わった（やめた）対局のフックは何もせず止めておく
 func _h_render(g) -> void:
 	if g == G:
+		miai.prefeed(g)   # Miai の席は、増えたイベントを先に読ませておく（手番で待たないように）
 		if _auto:
 			var err: String = g.checkReds()
 			if err != "":
@@ -711,6 +751,134 @@ func _h_human(kind: String, data, g):
 		await _never
 	return await _human(kind, data)
 
+## 配牌の演出：4枚ずつ配る（卓が描く。board.dealt）。配り終わって自分の手が表に返るまで待つ
+func _h_dealt(g) -> void:
+	if g != G:
+		return
+	board.deal_t0 = board._t
+	for c in 8:
+		sound.discard(false)
+		await get_tree().create_timer(Board.DEAL_STEP * 2.0).timeout
+	await get_tree().create_timer(board.deal_total() - Board.DEAL_STEP * 16.0 + 0.35).timeout
+
+## 流局の演出：「流局」の判子 → テンパイの人だけ手を倒し、各席に「テンパイ」「ノーテン」
+func _draw_fx(res: Dictionary) -> void:
+	var g := G
+	var vs := get_viewport_rect().size
+	var layer := Control.new()
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.size = vs
+	add_child(layer)
+	var st := _Stamp.new()
+	st.text = "流局"
+	st.position = board.position + board._center()
+	st.rotation = -0.1
+	st.scale = Vector2(2.4, 2.4)
+	st.modulate.a = 0.0
+	layer.add_child(st)
+	var ts := create_tween().set_parallel(true)
+	ts.tween_property(st, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	ts.tween_property(st, "modulate:a", 1.0, 0.08)
+	await ts.finished
+	UI.buzz(40)
+	_shake(st, 6.0)
+	await get_tree().create_timer(0.6).timeout
+	if g != G:
+		layer.queue_free()
+		return
+	board.reveal = res.tenpai.duplicate()
+	board.dirty = true
+	sound.discard(true)
+	for p in 4:
+		var t: bool = res.tenpai[p]
+		var at := board.position + board.seat_point(p)
+		at.x = clampf(at.x, 120.0, vs.x - 120.0)
+		at.y = clampf(at.y, 60.0, vs.y - 120.0)
+		var lab := _cutin_label("テンパイ" if t else "ノーテン", 34, Color("ffd27a") if t else Color("b8ada0"), 240)
+		lab.position = at - lab.size / 2.0
+		lab.modulate.a = 0.0
+		layer.add_child(lab)
+		create_tween().tween_property(lab, "modulate:a", 1.0, 0.15).set_delay(p * 0.06)
+	await get_tree().create_timer(1.5).timeout
+	var tf := create_tween()
+	tf.tween_property(layer, "modulate:a", 0.0, 0.25)
+	await tf.finished
+	layer.queue_free()
+
+## リーチの演出（宣言牌を切ったところ）：千点棒が上から落ちて卓の真ん中に叩きつけられ、衝撃の輪が外へ広がる
+## （和了のためは輪が内へ集まるので、その逆）。同時に棒の左上へ「立直」の判子が押され、宣言した人のキャラが跳ねて棒の上に立つ。
+## 最後に棒はその人の前へ滑って消える
+func _h_riichi(p: int, g) -> void:
+	if g != G:
+		return
+	var vs := get_viewport_rect().size
+	var layer := Control.new()
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.size = vs
+	add_child(layer)
+	var dark := ColorRect.new()
+	dark.color = Color(0, 0, 0, 0)
+	dark.size = vs
+	dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(dark)
+	var mid := board.position + board.size / 2.0
+	var seat := board.position + board.seat_point(p)
+	seat.x = clampf(seat.x, 200.0, vs.x - 200.0)
+	seat.y = clampf(seat.y, 150.0, vs.y - 150.0)
+	# 千点棒：上から回りながら落ちる
+	var stick := _Tenbou.new()
+	stick.len = minf(vs.x * 0.42, 460.0)
+	stick.position = Vector2(mid.x, -80.0)
+	stick.rotation = -0.5
+	layer.add_child(stick)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(dark, "color:a", 0.45, 0.15)
+	tw.tween_property(stick, "position", mid, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(stick, "rotation", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tw.finished
+	if g != G:
+		layer.queue_free()
+		return
+	# ドン：衝撃の輪が外へ・揺れ・判子・キャラ
+	UI.buzz(60)
+	_shake(board, 10.0)
+	var wave := _Charge.new()
+	wave.position = mid
+	wave.r = 30.0
+	wave.w = 12.0
+	layer.add_child(wave)
+	var stamp := _Stamp.new()
+	stamp.position = mid + Vector2(-stick.len * 0.3, -95.0)   # 棒の左上
+	stamp.rotation = -0.14
+	stamp.scale = Vector2(2.6, 2.6)
+	stamp.modulate.a = 0.0
+	layer.add_child(stamp)
+	var chara := _CharAnim.new()
+	chara.setup(Cast.of(p))
+	chara.size = Vector2(200, 200)
+	chara.pivot_offset = Vector2(100, 190)
+	chara.position = mid + Vector2(stick.len * 0.26 - 100.0, -190.0 - stick.len * 0.03)   # 棒の右寄りに立つ（足が棒の上）
+	chara.scale = Vector2(0.2, 0.2)
+	chara.modulate.a = 0.0
+	layer.add_child(chara)
+	var t2 := create_tween().set_parallel(true)
+	t2.tween_property(wave, "r", vs.length() * 0.6, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t2.tween_property(wave, "modulate:a", 0.0, 0.5)
+	t2.tween_property(stamp, "scale", Vector2.ONE, 0.12).set_delay(0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t2.tween_property(stamp, "modulate:a", 1.0, 0.08).set_delay(0.06)
+	t2.tween_property(chara, "scale", Vector2.ONE, 0.3).set_delay(0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t2.tween_property(chara, "modulate:a", 1.0, 0.1).set_delay(0.1)
+	t2.chain().tween_interval(0.5)
+	await t2.finished
+	# 棒はその人の前へ滑って小さくなり、全体が消える（左右の席なら縦向きに）
+	var t3 := create_tween().set_parallel(true)
+	t3.tween_property(stick, "position", seat, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t3.tween_property(stick, "scale", Vector2(0.3, 0.3), 0.25)
+	t3.tween_property(stick, "rotation", PI / 2.0 if board.rel(p) % 2 == 1 else 0.0, 0.25)
+	t3.tween_property(layer, "modulate:a", 0.0, 0.25).set_delay(0.05)
+	await t3.finished
+	layer.queue_free()
+
 func _h_ai(p: int, kind: String, data, g):
 	if g != G:
 		return null
@@ -721,6 +889,7 @@ func _loop(g: MjGame) -> void:
 	while not g.over:
 		_seen = 0
 		board.show_all = false
+		board.reveal = [false, false, false, false]
 		board.show_ura = false
 		board.ron_glow = false
 		if _auto:
@@ -738,7 +907,7 @@ func _loop(g: MjGame) -> void:
 		pending = null
 		_set_buttons([])
 		board.can_discard = false
-		board.show_all = true
+		board.show_all = false   # 和了は演出の「ドン」で手牌を倒す。流局はテンパイの人だけ（_draw_fx）
 		board.show_ura = res.type != "draw" and g.players[res.winner].riichi
 		board.ron_glow = res.type == "ron" and not res.get("chankan", false) and g.lastDiscard != null
 		_panel_dirty = true
@@ -753,6 +922,9 @@ func _loop(g: MjGame) -> void:
 			if g != G:
 				return
 		else:
+			await _draw_fx(res)
+			if g != G:
+				return
 			AdvisorView.write_result(result_text, self, res)
 		await _show_result("次へ")
 		if g != G:
@@ -784,6 +956,11 @@ func _render() -> void:
 		match e.type:
 			"start_kyoku":
 				sound.new_round()
+				# 自動和了・ツモ切りはその局だけ（次の局まで残っていると驚く）。鳴きの設定は残す
+				if autos.win or autos.giri:
+					autos.win = false
+					autos.giri = false
+					_build_autos()
 			"dahai":
 				sound.discard(e.p == HUMAN)
 			"pon":
@@ -806,7 +983,7 @@ func _render() -> void:
 			if vw in ["pon", "chi", "kan"]:
 				sound.call_sfx()
 			sound.voice(e.p, vw)
-	var tense := false
+	var tense: bool = G.kyoku == G.length * 4 - 1   # オーラスはずっと緊張の曲
 	for P in G.players:
 		tense = tense or P.riichi
 	sound.set_tense(tense)
@@ -821,8 +998,24 @@ func _relations(g) -> String:
 		parts.append("%s → %s%s" % [g.players[p].name, who, "がライバル" if b == "rival" else "を接待"])
 	return "　".join(parts)
 
+## この対局で Miai が打つ席を決める（設定の「相手のAI」。まぜる = 1 人ずつ半々）。Miai の席にはライバル・接待の癖は付かない
+func _pick_miai() -> void:
+	var bots := {}
+	if miai.available():
+		for p in 4:
+			if p != HUMAN and (settings.opp_ai == "miai" or (settings.opp_ai == "mix" and randf() < 0.5)):
+				bots[p] = Personality.miai_bot(Cast.of(p).key)
+				Personality.targets.erase(p)
+	if miai.available() and settings.teacher != "mortal":
+		bots[HUMAN] = "B"
+	miai.start(bots)
+
 # ---------- Mortal ----------
 func _opp_act(p: int, kind: String, data):
+	if miai.uses(p):
+		var a = await miai.act(G, p, kind, data)
+		if a != null:
+			return a
 	var res = await mortal.post("/act", {"seat": Mjai.mjaiSeat(G, p), "events": Mjai.toMjai(G, p), "level": settings.level,
 		"style": Personality.style_of(Cast.of(p).key, mortal.head_names(), p)})
 	if res == null:
@@ -833,7 +1026,13 @@ func _opp_act(p: int, kind: String, data):
 	mortal_off = false
 	return Mjai.fromMortalAct(res.get("action"), kind, data)
 
+## アドバイスを出す AI の名前（設定の「アドバイスのAI」）
+func teacher() -> String:
+	return "Miai" if settings.teacher == "miai" and miai.uses(HUMAN) else "Mortal"
+
 func _eval_mortal():
+	if teacher() == "Miai":
+		return await miai.evaluate(G, HUMAN)
 	var res = await mortal.post("/evaluate", {"seat": Mjai.mjaiSeat(G, HUMAN), "events": Mjai.toMjai(G, HUMAN)})
 	return res if res is Dictionary and res.get("can_act", false) else null
 
@@ -842,6 +1041,7 @@ func _ask_mortal(p) -> void:
 	if not settings.mortal:
 		return
 	mortal_res = null
+	miai_res = null
 	mortal_loading = true
 	_panel_dirty = true
 	var g := G
@@ -855,6 +1055,15 @@ func _ask_mortal(p) -> void:
 	elif p.kind == "call":
 		_turn_buttons()
 	_panel_dirty = true
+	# 先生「両方」：Mortal を出したあとに Miai も聞いて、棒グラフに2本目を足す
+	if p.kind in ["turn", "call"] and settings.teacher == "both" and miai.uses(HUMAN):
+		var r2 = await miai.evaluate(G, HUMAN)
+		if g != G or pending != p:
+			return
+		miai_res = r2
+		if p.kind == "turn":
+			_update_rec()
+		_panel_dirty = true
 
 func plan():
 	if not settings.mortal or pending == null or pending.kind != "turn":
@@ -892,21 +1101,28 @@ func giri_tag(k: int, first: bool) -> String:
 
 func source_text() -> String:
 	var opp := "相手：簡易AI（Mortal が使えないため）" if mortal_off else "相手：Mortal（%s%s）" % [LEVEL_NAMES[settings.level], "・この端末で計算" if mortal.kind == "native" else ""]
-	var adv := "麻雀AI「Mortal」の判断に、牌効率と安全度の数字を添えて表示します。" if settings.mortal else "牌効率と、リーチ者への安全度から考えます。"
+	var mi := []
+	for p in 4:
+		if p != HUMAN and miai.uses(p):
+			mi.append(G.players[p].name)
+	if mi.size():
+		opp += "
+Miai：" + "・".join(mi)
+	var adv := ("麻雀AI「" + teacher() + "」の判断に、牌効率と安全度の数字を添えて表示します。") if settings.mortal else "牌効率と、リーチ者への安全度から考えます。"
 	return (adv + "\n" if settings.tips else "") + opp   # 説明の文（設定でオフにできる）
 
 ## 手牌の上の棒グラフ用：牌ごとの推奨度。リーチを押したあとは「宣言後に何を切るか」の割合
-func _tile_pcts() -> Dictionary:
+func _tile_pcts(res = mortal_res) -> Dictionary:
 	var out := {}
 	if pending == null or pending.kind != "turn" or not settings.advice or not settings.hint or G.players[HUMAN].riichi:
 		return out
-	var m = plan()
+	var m = Advice.mortal_plan(res) if settings.mortal else null
 	if m == null:
 		return out
 	var cands: Array = m.tiles
-	if riichi_mode and mortal_res != null:
+	if riichi_mode:
 		var rc := []
-		for c in mortal_res.get("riichi_candidates", []):
+		for c in res.get("riichi_candidates", []):
 			if Mjai.tileFromMjai(str(c.action)) != null:
 				rc.append(c)
 		if rc.size():
@@ -921,6 +1137,7 @@ func _tile_pcts() -> Dictionary:
 func _update_rec() -> void:
 	board.rec_k = -1
 	board.rec_pcts = _tile_pcts()
+	board.rec_pcts2 = _tile_pcts(miai_res) if miai_res != null and not board.rec_pcts.is_empty() else {}
 	if pending != null and pending.kind == "turn" and settings.advice and settings.hint and not G.players[HUMAN].riichi:
 		var k := rec_tile()
 		board.rec_k = k
@@ -941,10 +1158,12 @@ func _human(kind: String, data):
 	var p = pending
 	riichi_mode = false
 	mortal_res = null
+	miai_res = null
 	mortal_loading = false
 	analysis = null
 	board.rec_k = -1
 	board.rec_pcts = {}
+	board.rec_pcts2 = {}
 	board.sel_i = -1
 	var P: Dictionary = G.players[HUMAN]
 	var auto_a = null
@@ -990,11 +1209,13 @@ func _human(kind: String, data):
 	pending = null
 	analysis = null
 	mortal_res = null
+	miai_res = null
 	mortal_loading = false
 	riichi_mode = false
 	board.can_discard = false
 	board.rec_k = -1
 	board.rec_pcts = {}
+	board.rec_pcts2 = {}
 	board.sel_i = -1
 	_set_buttons([])
 	_panel_dirty = true
@@ -1037,7 +1258,7 @@ func _note_skipped_call(data: Dictionary) -> void:
 	var ts := ""
 	if b.has("tiles"):
 		ts = "（" + Mj.tileName(b.tiles[0]) + Mj.tileName(b.tiles[1]) + "）"
-	toast("鳴きなしで見送りました。Mortal なら%sを%s%s（%s）" % [Mj.tileName(data.k), b.label, ts, Advice.pct_text(b.pct)])
+	toast(("鳴きなしで見送りました。" + teacher() + " なら%sを%s%s（%s）") % [Mj.tileName(data.k), b.label, ts, Advice.pct_text(b.pct)])
 
 func _act(a) -> void:
 	if pending != null:
@@ -1155,6 +1376,7 @@ func _on_button(a) -> void:
 		riichi_mode = a == "riichi"
 		board.sel_i = -1
 		board.rec_pcts = _tile_pcts()
+		board.rec_pcts2 = _tile_pcts(miai_res) if miai_res != null and not board.rec_pcts.is_empty() else {}
 		board.dirty = true
 		_turn_buttons()
 		_panel_dirty = true
@@ -1354,98 +1576,113 @@ func _show_result(label: String) -> void:
 		_stamp.queue_free()
 		_stamp = null
 
-## 和了の演出：BGM が消えて卓が暗くなる（間）→ 和了った人の席から「ロン」「ツモ」が叩きつけられる
-## （その席から光の筋・粒・揺れ）。満貫以上は続けてキャラのカットイン（_char_cutin）
+## 和了の演出（順番とテンポは雀魂の通常の和了に合わせた。暗くはしない）：
+## 少し間 → 宣言（声と、和了った人の席に「ツモ」「ロン」、約0.7秒）→ 満貫以上はキャラのカットイン
+## → ツモはキャラの手がツモ牌を持ち上げて叩きつける／ロンは短い間 → 和了牌に光が落ちて手牌が倒れる → 和了形を見せて結果へ。
+## ロンはツモより早い（叩きつけがない）
 func _win_cutin(res: Dictionary) -> void:
 	var vs := get_viewport_rect().size
 	var base: int = res.ev.base
 	var yakuman: bool = res.ev.get("yakuman", 0) > 0
 	var tier := 2 if base >= 6000 or yakuman else (1 if base >= 2000 else 0)
 	var tsumo: bool = res.type == "tsumo"
+	var rg := board.ron_glow   # 河のロン牌を光らせるのは、光が落ちてから
+	board.ron_glow = false
+	while not tsumo and not board.discard_settled():
+		await get_tree().process_frame
+	await get_tree().create_timer(0.6 if tsumo else 0.3).timeout
 	var layer := Control.new()
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.size = vs
 	add_child(layer)
-	# 間：暗くして静かに
-	var dark := ColorRect.new()
-	dark.color = Color(0, 0, 0, 0)
-	dark.size = vs
-	dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(dark)
-	var tw0 := create_tween()
-	tw0.tween_property(dark, "color:a", 0.55, 0.3)
-	tw0.tween_interval(0.3)
-	await tw0.finished
-	# 和了った人の席の側（文字が画面からはみ出さないように寄せる）
-	var at := board.position + board.seat_point(res.winner)
-	at.x = clampf(at.x, 240.0, vs.x - 240.0)
-	at.y = clampf(at.y, 110.0, vs.y - 150.0)
-	var rays := _Rays.new()
-	rays.position = at
-	rays.radius = vs.length()
-	rays.rainbow = yakuman
-	rays.col = Color(1.0, 0.45, 0.25, 0.32) if tier >= 1 else Color(1.0, 0.78, 0.6, 0.22)
-	rays.modulate.a = 0.0
-	layer.add_child(rays)
-	var word := _cutin_label("ツモ" if tsumo else "ロン", 130, Color("fff0d0"), 480)
-	word.position = at - word.size / 2.0
+	# 宣言
+	var seat := board.position + board.seat_point(res.winner)
+	seat.x = clampf(seat.x, 240.0, vs.x - 240.0)
+	seat.y = clampf(seat.y, 110.0, vs.y - 150.0)
+	var word := _cutin_label("ツモ" if tsumo else "ロン", 120, Color("fff0d0"), 480)
+	word.position = seat - word.size / 2.0
 	word.pivot_offset = word.size / 2.0
-	word.scale = Vector2(3, 3)
+	word.scale = Vector2(1.8, 1.8)
 	word.modulate.a = 0.0
 	layer.add_child(word)
-	var who := _cutin_label(G.players[res.winner].name + ("　ツモ" if tsumo else "　%sから" % G.players[res.from].name), 24, Color("f2e8d2"), 480)
-	who.position = at + Vector2(-240, word.size.y / 2.0 - 16)
-	who.modulate.a = 0.0
-	layer.add_child(who)
-	var burst := _burst(tier, yakuman)
-	burst.position = at
-	layer.add_child(burst)
-	# ロン牌：河のその牌だけを暗幕の上に残して光らせる（同じ場所・同じ向き）
-	var ron_tile: Control = null
-	if not tsumo and board.ron_glow and G.lastDiscard != null and board.last_disc_at.x >= 0.0:
-		var d: Dictionary = G.players[G.lastDiscard.p].discards[G.lastDiscard.idx]
-		var rt := _RonTile.new()
-		rt.k = int(d.k)
-		rt.red = d.get("red", false)
-		rt.w = board.pond_w
-		rt.position = board.position + board.last_disc_at
-		rt.rotation = Board.ROT[board.rel(G.lastDiscard.p)]
-		rt.modulate.a = 0.0
-		layer.add_child(rt)
-		ron_tile = rt
-	# ドン！
-	var flash := ColorRect.new()
-	flash.color = Color(1.0, 0.98, 0.9, 0.7)
-	flash.size = vs
-	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(flash)
-	sound.win()
 	sound.voice(res.winner, "tsumo" if tsumo else "ron")
-	UI.buzz(90)
-	burst.emitting = true
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(flash, "color:a", 0.0, 0.4)
-	tw.tween_property(dark, "color:a", 0.4, 0.3)
-	tw.tween_property(rays, "modulate:a", 1.0, 0.25)
-	tw.tween_property(word, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(word, "modulate:a", 1.0, 0.1)
-	tw.tween_property(who, "modulate:a", 1.0, 0.2).set_delay(0.2)
-	if ron_tile != null:
-		tw.tween_property(ron_tile, "modulate:a", 1.0, 0.08)
-	_shake(layer, 12.0 + tier * 6.0)
-	tw.chain().tween_interval(1.1 if tier == 0 else 0.7)
-	await tw.finished
+	UI.buzz(50)
+	var tww := create_tween().set_parallel(true)
+	tww.tween_property(word, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tww.tween_property(word, "modulate:a", 1.0, 0.08)
+	tww.chain().tween_interval(0.55)
+	tww.chain().tween_property(word, "modulate:a", 0.0, 0.15)
+	await tww.finished
 	if str(res.ev.get("limit", "")) != "":
-		var tw1 := create_tween().set_parallel(true)
-		for n in [word, who, rays, ron_tile]:
-			if n == null: continue
-			tw1.tween_property(n, "modulate:a", 0.0, 0.15)
-		await tw1.finished
-		await _char_cutin(layer, res, yakuman)
+		await _char_cutin(layer, res.winner, yakuman, base >= 6000)
+	# 和了牌
+	var focus := seat
+	var show: _TsumoShow = null
+	var W: Dictionary = G.players[res.winner]
+	if tsumo and W.drawn != null and board.drawn_at.has(res.winner):
+		show = _TsumoShow.new()
+		show.board = board
+		show.r = board.rel(res.winner)
+		show.k = W.drawn
+		show.red = W.get("drawnRed", false)
+		show.from = board.drawn_at[res.winner].pos
+		show.w = board.drawn_at[res.winner].w
+		show.position = board.position
+		show.size = board.size
+		layer.add_child(show)
+		board.hide_drawn = res.winner
+		focus = show.tile_center()
+		var tl := create_tween()
+		tl.tween_property(show, "e", 1.0, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)   # 持ち上げる
+		tl.tween_interval(0.15)
+		tl.tween_property(show, "e", 0.0, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)   # 叩きつける
+		await tl.finished
+	else:
+		await get_tree().create_timer(0.4).timeout
+		if rg and board.last_disc_at.x >= 0.0:
+			focus = board.position + board.last_disc_at
+	# 光が落ちて、手牌が倒れる
+	var strike := _Strike.new()
+	strike.position = focus
+	layer.add_child(strike)
+	board.show_all = true
+	board.ron_glow = rg
+	board.dirty = true
+	var burst := _burst(tier, yakuman)
+	burst.position = focus
+	layer.add_child(burst)
+	burst.emitting = true
+	sound.win()
+	UI.buzz(90)
+	_shake(board, 6.0 + tier * 4.0)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(strike, "t", 1.0, 0.6)
+	if show != null:
+		tw.tween_property(show, "glow", 1.0, 0.1)
+		tw.tween_property(show, "hand_a", 0.0, 0.12)   # 置いたら手を引く
+	tw.chain().tween_interval(1.1)   # 和了形を見せる
+	await tw.finished
 	var tw3 := create_tween()
-	tw3.tween_property(layer, "modulate:a", 0.0, 0.25)
+	tw3.tween_property(layer, "modulate:a", 0.0, 0.3)
 	await tw3.finished
+	board.hide_drawn = -1
 	layer.queue_free()
+
+## 和了牌に上から落ちる光（t: 0 → 1。最初に縦の光の柱が落ち、牌のまわりに光の輪が広がって消える）
+class _Strike extends Control:
+	var t := 0.0
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _process(_d: float) -> void:
+		queue_redraw()
+	func _draw() -> void:
+		var a := 1.0 - t
+		var bw := 26.0 * (1.0 - t)
+		if bw > 0.5:   # 柱：画面の上から牌まで
+			draw_rect(Rect2(-bw / 2.0, -position.y, bw, position.y), Color(1.0, 0.95, 0.75, a * 0.8))
+			draw_rect(Rect2(-bw * 0.15, -position.y, bw * 0.3, position.y), Color(1, 1, 1, a))
+		draw_circle(Vector2.ZERO, 30.0 + 40.0 * t, Color(1.0, 0.85, 0.45, a * 0.35))
+		draw_arc(Vector2.ZERO, 20.0 + 90.0 * t, 0.0, TAU, 48, Color(1.0, 0.9, 0.6, a), 6.0 * a + 1.0)
 
 ## 金の粒（満貫以上は多く、役満は虹色）
 func _burst(tier: int, yakuman: bool) -> CPUParticles2D:
@@ -1481,7 +1718,8 @@ func _burst(tier: int, yakuman: bool) -> CPUParticles2D:
 
 ## 満貫以上のカットイン（雀魂のような）：画面を斜めに横切る帯（流れる光の線と花びら）が右から差し込み、
 ## 和了った人のキャラが帯からはみ出して滑り込み、左へ抜ける（カットインが出た時点で満貫以上なので、文字は出さない）
-func _char_cutin(layer: Control, res: Dictionary, yakuman: bool) -> void:
+## big：跳満以上（長めに見せる）
+func _char_cutin(layer: Control, seat: int, yakuman: bool, big := false) -> void:
 	var vs := get_viewport_rect().size
 	var bh := clampf(vs.y * 0.42, 220.0, 360.0)
 	var bl := vs.length() + 400.0   # 傾けても端が見えない長さ
@@ -1546,7 +1784,7 @@ func _char_cutin(layer: Control, res: Dictionary, yakuman: bool) -> void:
 	clip.size = Vector2(bl, bh + 1000.0)
 	cut.add_child(clip)
 	var chara := _CharAnim.new()
-	var cc: Dictionary = Cast.of(res.winner)
+	var cc: Dictionary = Cast.of(seat)
 	chara.setup(cc, "cut", randi() % cc.cut.size())   # カットインの絵から毎回ランダム
 	chara.size = Vector2(cs, cs)
 	chara.pivot_offset = chara.size / 2.0
@@ -1573,7 +1811,7 @@ func _char_cutin(layer: Control, res: Dictionary, yakuman: bool) -> void:
 		UI.buzz(120)   # 「満貫」などの読み上げは、結果で役を読み終えたあと（_reveal_result）
 		burst.emitting = true
 		_shake(layer, 22.0))
-	tb.chain().tween_interval(1.3 + (0.4 if yakuman or res.ev.base >= 6000 else 0.0))
+	tb.chain().tween_interval(1.3 + (0.4 if yakuman or big else 0.0))
 	await tb.finished
 	# 帯の中心の線へ向かって、帯もキャラも縦につぶれて消える（cut の原点が帯の中心なので scale:y だけでよい）
 	var to := create_tween()
@@ -1673,19 +1911,32 @@ func _round_intro(g: MjGame, first: bool) -> void:
 		edge.position = Vector2(0, y)
 		edge.size = Vector2(bw, 4)
 		band.add_child(edge)
-	var rname := "%s%d局" % [Mj.HONOR[g.kyoku / 4 % 4], g.kyoku % 4 + 1]
+	var last: bool = g.kyoku == g.length * 4 - 1
+	var rname := "オーラス" if last else "%s%d局" % [Mj.HONOR[g.kyoku / 4 % 4], g.kyoku % 4 + 1]
 	var word := _cutin_label(rname, 100, Color("fff0d0"), bw)
 	word.position = Vector2(-bw, center.y - 92)
 	layer.add_child(word)
 	var sub := _cutin_label("%d本場　親：%s" % [g.honba, g.players[g.dealer].name] + ("　供託 %d本" % g.sticks if g.sticks > 0 else ""), 24, Color("f2e8d2"), bw)
 	sub.position = Vector2(bw, center.y + 40)
 	layer.add_child(sub)
+	if last:   # オーラス：帯の下に今の順位
+		var ord := [0, 1, 2, 3]
+		ord.sort_custom(func(a, b): return g.players[a].score > g.players[b].score)
+		var line := ""
+		for j in 4:
+			line += "%s%d位 %s %s" % ["　　" if j > 0 else "", j + 1, g.players[ord[j]].name, Advice.fmt(g.players[ord[j]].score)]
+		var rk := _cutin_label(line, 22, Color("ffd27a"), bw)
+		rk.position = Vector2(0, center.y + bh / 2.0 + 14.0)
+		rk.modulate.a = 0.0
+		layer.add_child(rk)
+		create_tween().tween_property(rk, "modulate:a", 1.0, 0.3).set_delay(0.3)
+		UI.buzz(60)
 	sound.call_sfx()
 	var tb := create_tween().set_parallel(true)
 	tb.tween_property(band, "scale:y", 1.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tb.tween_property(word, "position:x", 0.0, 0.3).set_delay(0.06).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tb.tween_property(sub, "position:x", 0.0, 0.3).set_delay(0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	await wait.call(1.2 if first else 1.0)
+	await wait.call(1.2 if first else (1.8 if last else 1.0))
 	var tf := create_tween()
 	tf.tween_property(layer, "modulate:a", 0.0, 0.2)
 	await tf.finished
@@ -1728,24 +1979,6 @@ class _CharAnim extends TextureRect:
 		var fw := _atlas.region.size.x
 		_atlas.region.position.x = fw * (int(_t / _sec) % _n)
 
-## ロン牌：河の牌の位置に重ねて、脈打つ朱の光の輪と少し大きな牌を描く（原点が牌の中心）
-class _RonTile extends Control:
-	var k := 0
-	var red := false
-	var w := 33.0
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _process(_d: float) -> void:
-		queue_redraw()
-	func _draw() -> void:
-		var h := w * TileArt.RATIO
-		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
-		for i in 5:
-			var g := 4.0 + i * 4.0 + pulse * 4.0
-			draw_rect(Rect2(-Vector2(w, h) * 0.6 - Vector2(g, g), Vector2(w, h) * 1.2 + Vector2(g, g) * 2.0), Color(1.0, 0.5, 0.2, 0.5 - i * 0.09), false, 4.0)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.2, 1.2))
-		TileArt.draw(self, -Vector2(w, h) / 2.0, w, k, {"red": red})
-
 ## カットインの帯の上を右から左へ速く流れる光の線
 class _Streaks extends Control:
 	var _lines := []   ## [y, x, 長さ, 速さ, 太さ, 濃さ]
@@ -1765,6 +1998,104 @@ class _Streaks extends Control:
 			draw_line(Vector2(l[1], l[0]), Vector2(l[1] + l[2], l[0]), Color(1, 1, 1, l[5]), l[4])
 
 ## カットインの後ろで回る光の筋（原点から放射状に）
+## ツモ和了のため：キャラの手がツモ牌をその場（手牌の右脇）でつまんで持ち上げ、叩きつける（卓と同じ位置・大きさの層に、その席の向きで描く）
+class _TsumoShow extends Control:
+	var board: Board
+	var r := 0
+	var k := 0
+	var red := false
+	var from := Vector2.ZERO   ## ツモ牌の左上（席の向きのローカル座標）
+	var w := 33.0
+	var e := 0.0               ## 持ち上げた高さ（0 = 卓の上、1 = いちばん上）
+	var glow := 0.0
+	var hand_a := 1.0
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _process(_d: float) -> void:
+		queue_redraw()
+	## 牌の中心（ローカル座標）。持ち上げると卓の中心のほうへ浮く
+	func _local() -> Vector2:
+		var h := w * TileArt.RATIO
+		return from + Vector2(w, h) / 2.0 + Vector2(0, -h * 0.8 * e)
+	## 置いた牌の中心（画面の座標。この層は卓と同じ位置）
+	func tile_center() -> Vector2:
+		var h := w * TileArt.RATIO
+		return position + board._center() + (from + Vector2(w, h) / 2.0).rotated(Board.ROT[r])
+	func _draw() -> void:
+		var c := _local()
+		var sc := 1.0 + 0.3 * e
+		var h := w * TileArt.RATIO
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+		draw_set_transform(board._center() + c.rotated(Board.ROT[r]), Board.ROT[r], Vector2(sc, sc))
+		if e > 0.0:   # 浮いているあいだの影
+			draw_rect(Rect2(-Vector2(w, h) / 2.0 + Vector2(0, h * 0.8 * e / sc), Vector2(w, h)), Color(0, 0, 0, 0.35 * e))
+		for i in 5:
+			var g := (3.0 + i * 3.0 + pulse * 3.0) / sc
+			draw_rect(Rect2(-Vector2(w, h) / 2.0 - Vector2(g, g), Vector2(w, h) + Vector2(g, g) * 2.0), Color(1.0, 0.5, 0.2, (0.5 - i * 0.09) * glow), false, 3.0 / sc)
+		TileArt.draw(self, -Vector2(w, h) / 2.0, w, k, {"red": red})
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if board.show_hands:
+			board._draw_hand_at(r, c + Vector2(0, w * sc * 0.75), w * sc * 0.8, hand_a, self)   # 手前の縁をつまむ（牌の面を隠さない）
+
+## 千点棒（白い棒の真ん中に赤い点、両端に黒い点）
+class _Tenbou extends Control:
+	var len := 400.0
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var t := len * 0.065
+		var r := Rect2(-len / 2.0, -t / 2.0, len, t)
+		var sh := StyleBoxFlat.new()   # 影
+		sh.bg_color = Color(0, 0, 0, 0.35)
+		sh.set_corner_radius_all(int(t / 2.0))
+		draw_style_box(sh, Rect2(r.position + Vector2(4, 6), r.size))
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color("f4f1e8")
+		sb.set_corner_radius_all(int(t / 2.0))
+		sb.border_color = Color("c9c2b0")
+		sb.set_border_width_all(2)
+		draw_style_box(sb, r)
+		draw_circle(Vector2.ZERO, t * 0.32, Color("d12a2a"))
+		for sx in [-1, 1]:
+			for i in 2:
+				draw_circle(Vector2(sx * (len * 0.36 + i * t * 0.7), 0), t * 0.17, Color("222222"))
+
+## 「立直」の判子（赤い四角の枠に縦書きの二文字）
+class _Stamp extends Control:
+	const S := 150.0
+	var text := "立直"
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var r := Rect2(-S / 2.0, -S / 2.0, S, S)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(1.0, 0.96, 0.9, 0.92)
+		sb.border_color = Color("c8231c")
+		sb.set_border_width_all(9)
+		sb.set_corner_radius_all(14)
+		draw_style_box(sb, r)
+		var f: Font = UI.FONT_TITLE
+		var fs := 62
+		for i in 2:
+			var ch: String = text[i]
+			var w := f.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			draw_string(f, Vector2(-w / 2.0, -S * 0.08 + i * S * 0.42), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("c8231c"))
+
+## ためのときに縮んでいく光の輪（r と w を tween で動かす）
+class _Charge extends Control:
+	var r := 600.0
+	var w := 2.0
+	var follow: Control   ## この位置に付いていく（ロン牌）
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _process(_d: float) -> void:
+		if follow != null:
+			position = follow.position
+		queue_redraw()
+	func _draw() -> void:
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 96, Color(1.0, 0.85, 0.5, 0.9), w, true)
+		draw_arc(Vector2.ZERO, r * 1.25, 0.0, TAU, 96, Color(1.0, 0.7, 0.35, 0.35), w * 0.6, true)
+
 class _Rays extends Control:
 	var radius := 1000.0
 	var col := Color(1, 0.85, 0.35, 0.26)
@@ -1843,6 +2174,7 @@ func _reveal_result(res: Dictionary) -> void:
 			await get_tree().create_timer(1.0 if spoke else 0.6).timeout
 
 signal _score_tapped
+const AUTO_NEXT := 5.0   ## 点数の移動の画面：この秒数たったらタップしなくても次の局へ
 
 ## 点数の移動（和了でも流局でも）：4人の札を卓の並び（自分が下）に置き、払う人 → もらう人へ光の流れを引いて
 ## 点棒を弧を描いて飛ばし、届くたびに札が光って点数が回る。供託（リーチ棒）は真ん中から和了った人へ。タップで次へ
@@ -2043,7 +2375,12 @@ func _score_move(res: Dictionary) -> void:
 	if _auto:
 		await get_tree().create_timer(3.0 if _shot_result else 1.0).timeout
 	else:
+		# タップか、5 秒たったら次へ（残りの秒を見せる）。古い局の時計は layer が消えていれば何もしない
+		var tw5 := create_tween()
+		tw5.tween_method(func(v: float): hint.text = "タップで次へ（%d）" % ceili(v), AUTO_NEXT, 0.0, AUTO_NEXT)
+		tw5.tween_callback(func(): if is_instance_valid(layer): _score_tapped.emit())
 		await _score_tapped
+		tw5.kill()
 	if is_instance_valid(layer):
 		var tw4 := create_tween()
 		tw4.tween_property(layer, "modulate:a", 0.0, 0.15)

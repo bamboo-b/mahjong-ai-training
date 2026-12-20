@@ -17,6 +17,19 @@ var safe := {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0}  ## 切り欠
 var reserve_top_right := 0.0  ## 右上のボタンが使う幅（名札を重ねない）
 var show_ura := false    ## リーチで和了ったとき、ドラ表示の下に裏ドラ表示を開く
 var ron_glow := false    ## ロンで和了ったとき、河のロン牌（最後に切られた牌）を光らせて大きく見せる
+var drawn_at := {}       ## 席 → {pos, w}：ツモ牌の左上（その席の向きのローカル座標）と幅。ツモ和了の演出で使う
+var reveal := [false, false, false, false]  ## 流局：テンパイの人の手だけ表にする
+var deal_t0 := -100.0    ## 配牌の演出を始めた時刻（_t）。4枚ずつ配って、最後に自分の手を表に返す
+const DEAL_STEP := 0.07  ## 1回配る（4枚・最後は1枚）間隔
+var _busy_until := 0.0   ## この時刻までは毎フレーム描き直す（ドラのめくり・鳴きの動きなど）
+var _meld_n := [0, 0, 0, 0]
+var _meld_anim := {}     ## {p, i: 副露の番号, t0, from: 河の牌の中心（卓の座標）, rot: 河の牌の向き}
+const MELD_ANIM := 0.32
+var _dora_n := 0
+var _dora_t0 := {}       ## ドラ表示の番号 → めくりはじめた時刻
+var _ura_t0 := -100.0
+var _ura_was := false
+var hide_drawn := -1     ## この席のツモ牌は描かない（和了の演出で手が持ち上げている間）
 var last_disc_at := Vector2(-1, -1)  ## 河の最後に切られた牌の中心（卓の座標。和了の演出でロン牌を前に出す）
 var can_discard := false ## いま打牌できるか
 var discardable: Callable = Callable()  ## func(k) -> bool（喰い替えなど）。未指定なら全部切れる
@@ -40,7 +53,10 @@ var rec_giri := false    ## 推奨がツモ切りなら、同じ牌でもツモ�
 var rec_red := false     ## 推奨が赤5なら、赤のほうに縁を付ける
 var _hand_reds: Array[bool] = []
 var rec_pcts := {}       ## 牌 k → Mortal の推奨度（%）。手牌の上に棒グラフで出す
+var rec_pcts2 := {}      ## 先生「両方」のとき、Miai の推奨度（2本目の棒。色は固定：Mortal 橙・Miai 青）
 const BAR_H := 34.0      ## 棒の最大の高さ
+const MORTAL_COL := Color("e07a52")
+const MIAI_COL := Color("4f8fe6")
 const HAND_GAP := 0.05   ## 手牌どうしのすき間（牌の幅に対する割合）
 var _anim_key := ""      ## 打牌の動き：いま動かしている河の牌（"席:番号"）
 var _anim_t0 := -10.0
@@ -57,6 +73,8 @@ var hover_i := -1
 var _tap_cut := false  ## 押した牌を、動かさずに離したら切るか
 var sel_i := -1          ## タッチ：1回目で選んで持ち上げ、2回目で切る
 var touch := false
+var waits_hold := false   ## 「待ち」ボタンを押しているあいだだけ、今の待ちを出す（切る牌を選んだときの待ちはいつでも出す）
+var waits_ready := false  ## 今の手がテンパイで、押せば待ちが出せる（ボタンを出すかどうか）
 var waits_bottom := -1.0 ## 待ちの表示の下端の上限（ボタンの段の上端。-1 で制限なし）
 var show_diff := false   ## 中央の点数を「自分との点差」で見せる（中央の箱をタップで切り替え。PC はマウスを乗せている間も）
 var _hover_center := false
@@ -90,7 +108,27 @@ func _process(delta: float) -> void:
 	if game != null:
 		for p in 4:
 			_had_drawn[p] = game.players[p].drawn != null
-	var animating := _t - _anim_t0 < PICK + INS_T0 + INS + 0.05
+	if game != null:
+		for p in 4:
+			var n: int = game.players[p].melds.size()
+			if n > _meld_n[p]:
+				var m = game.players[p].melds[n - 1]
+				if m.type in ["chi", "pon", "daiminkan"] and last_disc_at.x >= 0.0:
+					_meld_anim = {"p": p, "i": n - 1, "t0": _t, "from": last_disc_at, "rot": ROT[rel(int(m.from))]}
+					_busy_until = maxf(_busy_until, _t + MELD_ANIM + 0.05)
+			_meld_n[p] = n
+		var dn: int = game.doraInds.size()
+		if dn < _dora_n:
+			_dora_t0 = {}
+		for i in range(_dora_n, dn):
+			_dora_t0[i] = _t + 0.25
+			_busy_until = maxf(_busy_until, _t + 0.8)
+		_dora_n = dn
+		if show_ura and not _ura_was:
+			_ura_t0 = _t + 0.2
+			_busy_until = maxf(_busy_until, _t + 1.6)
+		_ura_was = show_ura
+	var animating := _t - _anim_t0 < PICK + INS_T0 + INS + 0.05 or _t < _busy_until
 	if dirty or animating or ron_glow or not _callouts.is_empty() or _shine_phase() >= 0.0 or _t - _last_draw > 0.1:
 		dirty = false
 		_last_draw = _t
@@ -318,20 +356,25 @@ func _draw_opp_hand(P, d: float, r: int) -> void:
 		return
 	var tiles: Array = P.hand.duplicate()
 	var n := tiles.size()
+	var dl := dealt(p)
+	if dl >= 0:
+		n = mini(n, dl)
 	var melds_w := _melds_width(P, w)
 	var total := n * w + (w * 0.3 + w if P.drawn != null else 0.0) + (melds_w + w * 0.6 if melds_w > 0 else 0.0)
 	var x := -total / 2.0
 	var y := d - h - w * 0.1
 	var flags := MjGame.handRedFlags(P)
 	for i in n:
-		TileArt.draw(self, Vector2(x, y), w, tiles[i], {"back": not (show_all or open_hands), "red": flags[i]})
+		TileArt.draw(self, Vector2(x, y), w, tiles[i], {"back": not (show_all or open_hands or reveal[p]), "red": flags[i]})
 		x += w
 	if P.drawn != null:
 		x += w * 0.3
-		TileArt.draw(self, Vector2(x, y), w, P.drawn, {"back": not (show_all or open_hands), "red": P.get("drawnRed", false)})
+		drawn_at[p] = {"pos": Vector2(x, y), "w": w}
+		if hide_drawn != p:
+			TileArt.draw(self, Vector2(x, y), w, P.drawn, {"back": not (show_all or open_hands), "red": P.get("drawnRed", false)})
 		x += w
 	if melds_w > 0:
-		x += w * 0.6
+		x = maxf(x + w * 0.6, _meld_end(r) - melds_w)
 		_draw_melds(P, Vector2(x, y + h), w, seat_of(r), r)
 
 ## 相手が牌を切ったとき：手出しなら、抜けた場所（hole）と、ツモ牌を入れる場所（ins）を決めておく
@@ -391,8 +434,18 @@ func _draw_opp_hand_moving(P, d: float, r: int, p: int) -> void:
 		var lift := sin(e * PI) * h * 0.45
 		TileArt.draw(self, Vector2(x, y - lift), w, 0, back)
 	if melds_w > 0:
-		var mx: float = lerpf(L.end + w * 0.6, fx0 + n * w + w * 0.6, e)
+		var mx: float = maxf(lerpf(L.end + w * 0.6, fx0 + n * w + w * 0.6, e), _meld_end(r) - melds_w)
 		_draw_melds(P, Vector2(mx, y + h), w, p, r)
+
+## 副露は実際の卓のように、その人から見て右の端へ寄せる。r の席で副露の右端を置ける x（席の向きのローカル座標）。
+## 左右の席は画面の上下の端（上は右上のボタン、下は自分の手牌）の手前まで。対面は名札があって余裕がないので寄せない
+func _meld_end(r: int) -> float:
+	var c := _center()
+	if r == 1:
+		return c.y - 70.0
+	if r == 3:
+		return hand_top(size) - 8.0 - c.y
+	return -INF
 
 func _melds_width(P, w: float) -> float:
 	var t := 0.0
@@ -413,8 +466,14 @@ func _meld_width(m, w: float) -> float:
 func _draw_melds(P, base: Vector2, w: float, p: int, r: int) -> void:
 	var h := w * TileArt.RATIO
 	var x := base.x
-	for m in P.melds:
+	for mi in P.melds.size():
+		var m = P.melds[mi]
 		var order := _meld_order(m, p)
+		# 鳴いた直後：河の牌が副露の場所へ飛び、手からの牌は手牌の側から滑り込む
+		var ae := 1.0
+		if not _meld_anim.is_empty() and _meld_anim.p == p and _meld_anim.i == mi:
+			ae = clampf((_t - _meld_anim.t0) / MELD_ANIM, 0.0, 1.0)
+			ae = 1.0 - pow(1.0 - ae, 3.0)
 		# 赤5：鳴いた牌・加槓の牌が赤ならそれ、残りは5の牌に先頭から
 		var left: int = int(m.get("reds", 0)) - (1 if m.get("kRed", false) else 0) - (1 if m.get("addRed", false) else 0)
 		for e in order:
@@ -428,14 +487,22 @@ func _draw_melds(P, base: Vector2, w: float, p: int, r: int) -> void:
 				# 横向き：下に揃える
 				var cx := x + h / 2.0
 				var cy := base.y - w / 2.0
-				draw_set_transform(_local_to_global(r, Vector2(cx, cy)) if r >= 0 else Vector2(cx, cy), (ROT[r] if r >= 0 else 0.0) + PI / 2, Vector2.ONE)
+				var gp: Vector2 = _local_to_global(r, Vector2(cx, cy)) if r >= 0 else Vector2(cx, cy)
+				var gr: float = (ROT[r] if r >= 0 else 0.0) + PI / 2
+				if ae < 1.0:
+					gp = (_meld_anim.from as Vector2).lerp(gp, ae)
+					gr = lerp_angle(_meld_anim.rot, gr, ae)
+					var ps := pond_w / w
+					draw_set_transform(gp, gr, Vector2.ONE * lerpf(ps * 1.3, 1.0, ae))
+				else:
+					draw_set_transform(gp, gr, Vector2.ONE)
 				TileArt.draw(self, Vector2(-w / 2.0, -h / 2.0), w, k, _opts(k, {"red": red}))
 				if e.get("stack", -1) >= 0:
 					TileArt.draw(self, Vector2(-w / 2.0 + w, -h / 2.0), w, e.stack, _opts(e.stack, {"red": m.get("addRed", false)}))
 				_restore(r)
 				x += h
 			else:
-				TileArt.draw(self, Vector2(x, base.y - h), w, k, _opts(k, {"back": e.get("back", false), "red": red}))
+				TileArt.draw(self, Vector2(x - (1.0 - ae) * w * 3.0, base.y - h), w, k, _opts(k, {"back": e.get("back", false), "red": red}))
 				x += w
 		x += w * 0.25
 
@@ -632,7 +699,11 @@ func _draw_dora() -> void:
 		if i < game.doraInds.size():
 			var k: int = game.doraInds[i]
 			var dr: bool = i < game.doraRed.size() and game.doraRed[i]
-			TileArt.draw(self, Vector2(x, pos.y), w, k, {"dim": _same(k), "red": dr})
+			var f: float = (_t - _dora_t0.get(i, -100.0)) / 0.35
+			if f < 1.6:
+				_draw_flip(Vector2(x, pos.y), w, k, {"red": dr}, maxf(f, 0.0))
+			else:
+				TileArt.draw(self, Vector2(x, pos.y), w, k, {"dim": _same(k), "red": dr})
 		else:
 			TileArt.draw(self, Vector2(x, pos.y), w, 0, {"back": true})
 	if not show_ura:
@@ -643,7 +714,7 @@ func _draw_dora() -> void:
 		var x := pos.x + 40 + i * w
 		if i < game.uraInds.size():
 			var dr: bool = i < game.uraRed.size() and game.uraRed[i]
-			TileArt.draw(self, Vector2(x, y), w, game.uraInds[i], {"red": dr})
+			_draw_flip(Vector2(x, y), w, game.uraInds[i], {"red": dr}, clampf((_t - _ura_t0 - i * 0.18) / 0.35, 0.0, 1.6))   # 1枚ずつめくる
 		else:
 			TileArt.draw(self, Vector2(x, y), w, 0, {"back": true})
 
@@ -690,9 +761,23 @@ func _draw_my_hand(sz: Vector2) -> void:
 				if tiles[j] == rec_k and reds[j] == rec_red and not (P.drawn != null and j == tiles.size() - 1 and P.hand.has(rec_k)):
 					rec_i = j
 					break
+	var dl := dealt(me)
+	var flip := -1.0   # 配り終わったら、裏で並んだ手をいっせいに表へ返す
+	if dl >= 0:
+		flip = clampf((_t - deal_t0 - deal_total()) / 0.25, 0.0, 1.0)
 	for i in tiles.size():
+		if dl >= 0 and i >= dl:
+			break
+		if flip >= 0.0 and flip < 1.0:
+			_draw_flip(Vector2(x, y), w, tiles[i], {"red": reds[i]}, flip)
+			x += w * (1.0 + HAND_GAP)
+			continue
 		if P.drawn != null and i == tiles.size() - 1:
 			x += w * 0.35
+			drawn_at[me] = {"pos": Vector2(x, y) - _center(), "w": w}
+			if hide_drawn == me:   # 位置だけ進める（副露の位置を変えない）
+				x += w * (1.0 + HAND_GAP)
+				continue
 		var k: int = tiles[i]
 		var ok: bool = can_discard and (not discardable.is_valid() or discardable.call(k))
 		var lift := 0.0
@@ -709,7 +794,7 @@ func _draw_my_hand(sz: Vector2) -> void:
 		# 推奨度の棒（同じ牌が何枚あっても1本だけ。おすすめの牌は金の縁の1枚の上に）
 		# 赤5は普通の5と別の推奨度（キーは k+100）
 		var key: int = k + (100 if reds[i] else 0)
-		if can_discard and rec_pcts.has(key):
+		if can_discard and (rec_pcts.has(key) or rec_pcts2.has(key)):
 			var bi := -1
 			if rec_i >= 0 and tiles[rec_i] == k and reds[rec_i] == reds[i]:
 				bi = rec_i
@@ -719,18 +804,23 @@ func _draw_my_hand(sz: Vector2) -> void:
 						bi = j
 						break
 			if bi == i:
-				_draw_bar(Vector2(x, y), w, float(rec_pcts[key]), i == rec_i)
+				if rec_pcts2.is_empty():
+					_draw_bar(Vector2(x, y), w, float(rec_pcts[key]), i == rec_i)
+				else:   # 両方：左が Mortal（橙）、右が Miai（青）。色は固定で、1位は数字を大きく
+					_draw_bar(Vector2(x - w * 0.2, y), w, float(rec_pcts.get(key, 0.0)), i == rec_i, 0.26)
+					_draw_bar(Vector2(x + w * 0.2, y), w, float(rec_pcts2.get(key, 0.0)), float(rec_pcts2.get(key, 0.0)) >= rec_pcts2.values().max(), 0.26, true)
 		_hand_rects.append(Rect2(x, y - 16, w, h + 30))
 		_hand_ks.append(k)
 		_hand_reds.append(reds[i])
 		x += w * (1.0 + HAND_GAP)
 	if mw > 0:
-		_draw_melds(P, Vector2(x + 24, sz.y - 14.0), mwid, me, -1)
+		_draw_melds(P, Vector2(maxf(x + 24, sz.x - 16.0 - safe.right - mw), sz.y - 14.0), mwid, me, -1)   # 右端へ寄せる
 	_draw_waits(P, tiles, y)
 
 ## 待ちの表示：選んでいる（マウスを乗せた）牌を切るとテンパイなら、その待ちと残り枚数を牌の上に出す。
 ## 何も選んでいなくてもテンパイしていれば、今の待ちを手牌の左上に出す
 func _draw_waits(P, tiles: Array, hand_y: float) -> void:
+	waits_ready = false
 	if not game.has_method("visibleCounts"):
 		return
 	var c := Mj.counts(tiles)
@@ -747,6 +837,10 @@ func _draw_waits(P, tiles: Array, hand_y: float) -> void:
 	var waits := Mj.waitsOf(c)
 	if waits.is_empty():
 		return
+	if anchor_x < 0.0:
+		waits_ready = true
+		if not waits_hold:
+			return
 	# フリテン（待ちの牌を自分で切っている）と、鳴いていて役が無い待ち（ロンできない）
 	var furiten := anchor_x >= 0.0 and waits.has(tiles[pick])  # 待ちの牌そのものを切る
 	for d in P.discards:
@@ -796,20 +890,23 @@ func _draw_waits(P, tiles: Array, hand_y: float) -> void:
 		draw_string(font, Vector2(x + 74 + (84.0 if furiten else 0.0), ty), rnote, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("c4b08f"))
 
 ## 牌の上（pos は牌の左上）に縦の棒と % を描く
-func _draw_bar(pos: Vector2, w: float, pct: float, top: bool) -> void:
+func _draw_bar(pos: Vector2, w: float, pct: float, top: bool, bwr := 0.42, miai := false) -> void:
 	if pct < 0.5:
 		return
-	var bw := w * 0.42
+	var two := bwr < 0.42   # 2本並べるとき：色は AI ごとに固定、「%」は省く
+	var bw := w * bwr
 	var bh := maxf(3.0, BAR_H * pct / 100.0)
 	var base := pos.y - 6.0
-	var col := Color("e07a52") if top else Color("7fc8a9")
+	var col := (MIAI_COL if miai else MORTAL_COL) if two else (Color("e07a52") if top else Color("7fc8a9"))
 	draw_rect(Rect2(pos.x + (w - bw) / 2.0, base - BAR_H, bw, BAR_H), Color(0, 0, 0, 0.28))
 	draw_rect(Rect2(pos.x + (w - bw) / 2.0, base - bh, bw, bh), col)
-	var txt := "%d%%" % roundi(pct) if pct >= 1.0 else "<1%"
-	var fs := 18 if top else 15
+	var txt := ("%d" if two else "%d%%") % roundi(pct) if pct >= 1.0 else ("<1" if two else "<1%")
+	var fs := (17 if top else 13) if two else (18 if top else 15)
+	var ty := base - BAR_H - (20.0 if miai else 5.0)
 	for o in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1)]:
-		draw_string(font, Vector2(pos.x - 6, base - BAR_H - 5) + o, txt, HORIZONTAL_ALIGNMENT_CENTER, w + 12, fs, Color(0.05, 0.08, 0.06))
-	draw_string(font, Vector2(pos.x - 6, base - BAR_H - 5), txt, HORIZONTAL_ALIGNMENT_CENTER, w + 12, fs, Color("fff0d0") if top else Color("f2e8d2"))
+		draw_string(font, Vector2(pos.x - 6, ty) + o, txt, HORIZONTAL_ALIGNMENT_CENTER, w + 12, fs, Color(0.05, 0.08, 0.06))
+	var tc := (Color("c9ddff") if miai else Color("ffd2b8")) if two else (Color("fff0d0") if top else Color("f2e8d2"))
+	draw_string(font, Vector2(pos.x - 6, ty), txt, HORIZONTAL_ALIGNMENT_CENTER, w + 12, fs, tc)
 
 # ---------- 入力 ----------
 func _hand_index_at(pos: Vector2) -> int:
@@ -883,6 +980,41 @@ func _can_cut(k: int) -> bool:
 	return can_discard and (not discardable.is_valid() or discardable.call(k))
 
 # ---------- 演出：鳴き・リーチ・和了の文字を、その席の側に大きく出す ----------
+## 配牌の演出：席 p に今まで配った枚数（4枚ずつ3回、最後に1枚。親から順に）。演出中でなければ -1
+func dealt(p: int) -> int:
+	var e := _t - deal_t0
+	if e > deal_total() + 0.3:
+		return -1
+	var j: int = (p - int(game.dealer) + 4) % 4
+	var n := 0
+	for c in 16:
+		if c % 4 == j and e >= c * DEAL_STEP:
+			n += 4 if c < 12 else 1
+	return n
+
+func deal_total() -> float:
+	return 16 * DEAL_STEP + 0.25
+
+## 牌を横にひっくり返して見せる（f: 0 → 1。半分までは裏、そこから表）。pos は牌の左上
+func _draw_flip(pos: Vector2, w: float, k: int, o: Dictionary, f: float) -> void:
+	var h := w * TileArt.RATIO
+	var c := pos + Vector2(w, h) / 2.0
+	var fc := minf(f, 1.0)
+	var sx := absf(1.0 - 2.0 * fc)
+	draw_set_transform(c, 0.0, Vector2(maxf(sx, 0.02), 1.0 + 0.15 * sin(fc * PI)))
+	if f < 0.5:
+		TileArt.draw(self, -Vector2(w, h) / 2.0, w, 0, {"back": true})
+	else:
+		TileArt.draw(self, -Vector2(w, h) / 2.0, w, k, o)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if f > 0.5 and f < 1.6:   # めくれたあと少し光る
+		var a := 1.0 - (f - 0.5) / 1.1
+		draw_rect(Rect2(pos - Vector2(3, 3), Vector2(w, h) + Vector2(6, 6)), Color(1.0, 0.85, 0.4, a), false, 3.0)
+
+## 最後に切られた牌が河に着いて、手も引いたか
+func discard_settled() -> bool:
+	return _t - _anim_t0 > PICK + ANIM_OPP + HAND_BACK
+
 func callout(p: int, word: String) -> void:
 	_callouts.append({"p": p, "word": word, "t": _t})
 	dirty = true
@@ -904,34 +1036,35 @@ func _draw_hands() -> void:
 		_draw_hand_at(dh.r, dh.pos + Vector2(0, dh.back * 150.0), dh.w, dh.a * (1.0 - dh.back))
 
 ## 手を描く：指先（HAND_PINCH）が pos に来るように。腕はその席の側（ローカルの下）へ伸びる
-func _draw_hand_at(r: int, pos: Vector2, tile_w: float, alpha: float) -> void:
+## ci：描く先（和了の演出では卓の上の別の層に描く。その層は卓と同じ位置・大きさ）
+func _draw_hand_at(r: int, pos: Vector2, tile_w: float, alpha: float, ci: CanvasItem = self) -> void:
 	var tex := _hand_tex(seat_of(r))
 	if tex == null or alpha <= 0.0:
 		return
 	var hw := tile_w * 3.0
 	var hs := Vector2(hw, hw * tex.get_height() / tex.get_width())
-	draw_set_transform(_center(), ROT[r], Vector2.ONE)
+	ci.draw_set_transform(_center(), ROT[r], Vector2.ONE)
 	var rect := Rect2(pos - HAND_PINCH * hs, hs)
 	# 腕の長さ：自分は画面の下まで。相手はその人の手牌の列のすぐ外で、袖を薄くして消す（左右の人の腕が長く見えないように）
 	var end_y := 2000.0 if r == 0 else maxf(_hand_dist(r) + 10.0, rect.position.y + hs.y * 0.45)
-	_draw_arm(tex, rect, rect.position.y, end_y, alpha)
+	_draw_arm(tex, rect, rect.position.y, end_y, alpha, ci)
 	const FADE := 44.0
 	for i in 6:
-		_draw_arm(tex, rect, end_y + FADE * i / 6.0, end_y + FADE * (i + 1) / 6.0, alpha * (1.0 - (i + 1) / 7.0))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_draw_arm(tex, rect, end_y + FADE * i / 6.0, end_y + FADE * (i + 1) / 6.0, alpha * (1.0 - (i + 1) / 7.0), ci)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## 腕の絵の y0〜y1 の部分（ローカル座標）を描く。絵の下端より先は、下端の袖の帯を引き伸ばして続ける
-func _draw_arm(tex: Texture2D, rect: Rect2, y0: float, y1: float, alpha: float) -> void:
+func _draw_arm(tex: Texture2D, rect: Rect2, y0: float, y1: float, alpha: float, ci: CanvasItem = self) -> void:
 	var col := Color(1, 1, 1, alpha)
 	var tsz := tex.get_size()
 	var k := tsz.y / rect.size.y
 	var a := maxf(y0, rect.position.y)
 	var b := minf(y1, rect.end.y)
 	if b > a:
-		draw_texture_rect_region(tex, Rect2(rect.position.x, a, rect.size.x, b - a), Rect2(0, (a - rect.position.y) * k, tsz.x, (b - a) * k), col)
+		ci.draw_texture_rect_region(tex, Rect2(rect.position.x, a, rect.size.x, b - a), Rect2(0, (a - rect.position.y) * k, tsz.x, (b - a) * k), col)
 	a = maxf(y0, rect.end.y - 1.0)
 	if y1 > a:
-		draw_texture_rect_region(tex, Rect2(rect.position.x, a, rect.size.x, y1 - a), Rect2(0, tsz.y - 6.0, tsz.x, 5.0), col)
+		ci.draw_texture_rect_region(tex, Rect2(rect.position.x, a, rect.size.x, y1 - a), Rect2(0, tsz.y - 6.0, tsz.x, 5.0), col)
 
 ## 席 p の文字を出す場所（卓の中心からその席の側へ）
 func seat_point(p: int) -> Vector2:

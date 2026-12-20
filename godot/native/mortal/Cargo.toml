@@ -12,6 +12,9 @@ publish = false
 name = "mortal_gd"
 crate-type = ["cdylib", "rlib"]
 
+[build-dependencies]
+cc = "1"
+
 [dependencies]
 riichi-wasm = { path = "../../../mobile/riichi-wasm" }
 anyhow = "1"

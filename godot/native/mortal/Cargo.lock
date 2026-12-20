@@ -663,6 +663,7 @@ name = "mortal-gd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cc",
  "godot",
  "rand 0.9.5",
  "riichi-wasm",

@@ -8,6 +8,7 @@
 #   godot/addons/mortal/bin/mortal_gd.dll       Windows（エディタ・PC で動かす用）
 #   godot/addons/mortal/bin/libmortal_gd.so     Android arm64-v8a
 #   godot/models/mortal-s42.onnx                モデル（APK に詰める）
+#   godot/models/riichi-4p-2612.safetensors     Miai（Mikiri）のモデル（同上）
 #
 # 要るもの:
 #   Windows: Rust（MSVC）
@@ -62,6 +63,16 @@ copy_model() {
     fi
   else
     echo "注意: モデル $model が無いので写さなかった（MORTAL_MODEL で場所を指定できる）"
+  fi
+  # Miai（Mikiri）の四麻モデルとそのライセンス。https://github.com/nanomena/mikiri/releases/tag/v2612 から落として置く
+  miai="${MIKIRI_MODEL:-$repo/mobile/model/riichi-4p-2612.safetensors}"
+  if [ -f "$miai" ]; then
+    mkdir -p "$repo/godot/models"
+    cp "$miai" "$repo/godot/models/riichi-4p-2612.safetensors"
+    cp "$(dirname "$miai")/MODEL-LICENSE.txt" "$repo/godot/models/MIAI-MODEL-LICENSE.txt"
+    ls -l "$repo/godot/models/riichi-4p-2612.safetensors"
+  else
+    echo "注意: Miai のモデル $miai が無いので写さなかった（MIKIRI_MODEL で場所を指定できる）"
   fi
 }
 
