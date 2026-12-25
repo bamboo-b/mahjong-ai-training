@@ -18,6 +18,7 @@ var reserve_top_right := 0.0  ## 右上のボタンが使う幅（名札を重�
 var show_ura := false    ## リーチで和了ったとき、ドラ表示の下に裏ドラ表示を開く
 var ron_glow := false    ## ロンで和了ったとき、河のロン牌（最後に切られた牌）を光らせて大きく見せる
 var drawn_at := {}       ## 席 → {pos, w}：ツモ牌の左上（その席の向きのローカル座標）と幅。ツモ和了の演出で使う
+var top_right_x := INF   ## 右上のボタン列の左端（卓の座標）。上の相手の手がその下に入らないようにする（table.gd が入れる）
 var reveal := [false, false, false, false]  ## 流局：テンパイの人の手だけ表にする
 var deal_t0 := -100.0    ## 配牌の演出を始めた時刻（_t）。4枚ずつ配って、最後に自分の手を表に返す
 const DEAL_STEP := 0.07  ## 1回配る（4枚・最後は1枚）間隔
@@ -362,6 +363,7 @@ func _draw_opp_hand(P, d: float, r: int) -> void:
 	var melds_w := _melds_width(P, w)
 	var total := n * w + (w * 0.3 + w if P.drawn != null else 0.0) + (melds_w + w * 0.6 if melds_w > 0 else 0.0)
 	var x := -total / 2.0
+	x += _top_shift(r, total)
 	var y := d - h - w * 0.1
 	var flags := MjGame.handRedFlags(P)
 	for i in n:
@@ -376,6 +378,10 @@ func _draw_opp_hand(P, d: float, r: int) -> void:
 	if melds_w > 0:
 		x = maxf(x + w * 0.6, _meld_end(r) - melds_w)
 		_draw_melds(P, Vector2(x, y + h), w, seat_of(r), r)
+
+## 上の相手は 180° 回っているので、画面の右端は中心 + total/2。右上のボタン列にかかる分だけ左（ローカルでは +x）へ寄せる
+func _top_shift(r: int, total: float) -> float:
+	return maxf(0.0, size.x / 2.0 + total / 2.0 - (top_right_x - 8.0)) if r == 2 else 0.0
 
 ## 相手が牌を切ったとき：手出しなら、抜けた場所（hole）と、ツモ牌を入れる場所（ins）を決めておく
 func _start_hand_anim(p: int, idx: int) -> void:
@@ -399,7 +405,7 @@ func _opp_pre_layout(P, p: int) -> Dictionary:
 		slots = P.hand.size()
 	var melds_w := _melds_width(P, w)
 	var total := slots * w + (w * 1.3 if a.drawn else 0.0) + (melds_w + w * 0.6 if melds_w > 0 else 0.0)
-	var x0 := -total / 2.0
+	var x0 := -total / 2.0 + _top_shift(rel(p), total)
 	return {"x0": x0, "slots": slots, "drawn_x": x0 + slots * w + w * 0.3, "end": x0 + slots * w + (w * 1.3 if a.drawn else 0.0)}
 
 ## 相手の手出しのあと：抜けた穴が残ったまま牌が河へ飛び、少し置いてツモ牌が手の中へ入り、穴が詰まる

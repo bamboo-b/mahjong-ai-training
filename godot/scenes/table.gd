@@ -4,6 +4,7 @@ extends Control
 ## 確認用の引数（`--` のあと）:
 ##   --shot=path.png  数秒後（--shot-at=秒）か、自分の手番で Mortal の推奨が出たとき（--shot-on-turn）の画面を保存して終わる
 ##   --auto           自分の席も自動で打つ
+##   --watch          「AIにおまかせ」を入れた状態で始める
 ##   --opp-ai=miai    相手の AI（mortal / miai / mix）
 ##   --teacher=miai   アドバイスの AI（mortal / miai / both）
 ##   --panel / --no-panel / --settings  アドバイザー欄・設定を開いた状態で始める
@@ -27,6 +28,7 @@ var G: MjGame
 var settings := {"advice": true, "hint": true, "open": false, "mortal": true, "level": "normal", "speed": 0.55, "tg_dim": true, "aka": true, "length": 1, "chara": 0, "hands": true, "tips": true, "rival": "random", "settai": "you", "opp_ai": "mortal", "teacher": "mortal"}
 ## 手牌の横の切り替え。call は on（鳴く・聞く）/ off（鳴きなし）/ mortal（Mortal が鳴くと判断したときだけ聞く）
 var autos := {"win": false, "call": "on", "giri": false}
+var watch := false        ## AIにおまかせ：自分の席も先生のAIが打つ（眺めて勉強する）。推奨は見せたまま、少し間を置いて打つ
 var stats := {"n": 0, "match": 0}
 var pending = null        ## {kind, data}：人間の答え待ち
 var riichi_mode := false
@@ -44,6 +46,7 @@ var _reveal_skip := false ## 結果を順に見せている途中でタップさ
 var _stamp: Label = null  ## 結果の枠に押した「満貫」などの判子
 var _result_char: Control = null  ## 和了の結果の左に立つ、和了った人のキャラ
 var _result_card: Panel = null    ## キャラと結果を1枚にのせる背景のカード（このあいだ結果の枠は透明）
+var _shot_delay := 0.3    ## --shot-delay=秒：撮る条件がそろってから待つ時間（手の動きが落ち着くまで）
 var _shot_when := ""      ## --shot-when=riichi|call：その場面で Mortal の答えが出たら撮る
 var _t := 0.0
 
@@ -71,6 +74,7 @@ signal _never  ## 終わった対局の待ちを止めておくため（発火�
 
 func _ready() -> void:
 	_load_settings()
+	watch = get_tree().get_meta("watch", false) or "--watch" in OS.get_cmdline_user_args()   # タイトルの「AIの対局を見る」から来たか
 	Cast.pick(int(settings.chara))
 	sound = Sound.new()
 	sound.name = "Sound"
@@ -95,6 +99,8 @@ func _ready() -> void:
 			settings.teacher = a.substr(10)
 		elif a.begins_with("--speed="):  # 確認用：AI の考える間（秒）
 			settings.speed = float(a.substr(8))
+		elif a.begins_with("--shot-delay="):
+			_shot_delay = float(a.substr(13))
 		elif a.begins_with("--shot-when="):
 			_shot_when = a.substr(12)
 			_shot_at = -1.0
@@ -144,6 +150,7 @@ func _process(d: float) -> void:
 		waits_btn.visible = board.waits_ready
 		if not waits_btn.visible:
 			board.waits_hold = false
+	board.top_right_x = topbar.global_position.x - board.global_position.x
 	if status_label.text != mortal.status:
 		status_label.text = mortal.status
 	status_label.visible = not mortal.status.begins_with("この端末で計算") and not mortal.status.begins_with("PC の")
@@ -158,10 +165,12 @@ func _process(d: float) -> void:
 		on_turn = on_turn and pending.kind == "turn" and analysis != null and analysis.canRiichi
 	elif _shot_when == "call":
 		on_turn = on_turn and pending.kind == "call"
+	elif _shot_when == "mid":  # 局の中盤の自分の手番（河が並んでいて、推奨が割れている場面）
+		on_turn = on_turn and _mid_turn()
 	if on_turn or (_shot_at > 0.0 and _t >= _shot_at):
 		var path := _shot
 		_shot = ""
-		await get_tree().create_timer(0.3).timeout
+		await get_tree().create_timer(_shot_delay).timeout
 		get_viewport().get_texture().get_image().save_png(path)
 		print("saved ", path)
 		get_tree().quit()
@@ -292,7 +301,10 @@ func _build_autos() -> void:
 		autos_box.remove_child(c)
 		c.queue_free()
 	var call_label: String = {"on": "鳴きあり", "off": "鳴きなし", "mortal": "鳴き：" + teacher()}[autos.call]
-	for e in [["自動和了", "win", autos.win], [call_label, "call", autos.call != "on"], ["ツモ切り", "giri", autos.giri]]:
+	var list := [["AIにおまかせ", "watch", watch]]
+	if not watch:   # おまかせ中は、ほかの切り替えは効かないので出さない
+		list += [["自動和了", "win", autos.win], [call_label, "call", autos.call != "on"], ["ツモ切り", "giri", autos.giri]]
+	for e in list:
 		var b := Button.new()
 		b.text = e[0]
 		b.custom_minimum_size = Vector2(AUTOS_W, 52)
@@ -332,6 +344,13 @@ func _lamp(on: bool) -> Texture2D:
 	return tex
 
 func _toggle_auto(key: String) -> void:
+	if key == "watch":
+		watch = not watch
+		_build_autos()
+		_turn_buttons()
+		if watch and pending != null:   # 押した時点の手番から打つ
+			_watch_play(pending)
+		return
 	if key == "call":
 		autos.call = {"on": "off", "off": "mortal", "mortal": "on"}[autos.call]
 	else:
@@ -1038,7 +1057,7 @@ func _eval_mortal():
 
 ## いまの pending について Mortal の推奨を聞く（答えが来たときに pending が変わっていたら捨てる）
 func _ask_mortal(p) -> void:
-	if not settings.mortal:
+	if not settings.mortal and not watch:
 		return
 	mortal_res = null
 	miai_res = null
@@ -1151,7 +1170,7 @@ func _update_rec() -> void:
 # ---------- 人間 ----------
 func _human(kind: String, data):
 	# 鳴きなし：ボタンを出さずにすぐ見送る（Mortal なら鳴いていた場面だけあとで知らせる）
-	if kind == "call" and autos.call == "off":
+	if kind == "call" and autos.call == "off" and not watch:
 		_note_skipped_call(data)
 		return {"type": "pass"}
 	pending = {"kind": kind, "data": data}
@@ -1167,17 +1186,17 @@ func _human(kind: String, data):
 	board.sel_i = -1
 	var P: Dictionary = G.players[HUMAN]
 	var auto_a = null
-	if kind == "ron" and autos.win:
+	if kind == "ron" and autos.win and not watch:
 		auto_a = {"type": "ron"}
 	elif kind == "call":
-		if autos.call == "mortal":
+		if autos.call == "mortal" and not watch:
 			_decide_call_by_mortal(p)
 		else:
 			_ask_mortal(p)
 	elif kind == "turn":
-		if data.tsumoEval != null and autos.win:
+		if data.tsumoEval != null and autos.win and not watch:
 			auto_a = {"type": "tsumo"}
-		elif autos.giri and P.drawn != null and data.tsumoEval == null and not P.riichi:
+		elif autos.giri and not watch and P.drawn != null and data.tsumoEval == null and not P.riichi:
 			auto_a = {"type": "discard", "k": P.drawn, "red": P.drawnRed}
 		elif P.riichi and data.tsumoEval == null and data.kans.is_empty():
 			# リーチ後はツモ切り
@@ -1199,10 +1218,12 @@ func _human(kind: String, data):
 		_auto_after(p, auto_a, 0.4)
 	elif _auto:
 		_auto_answer()
-	if auto_a == null and not _auto and (kind == "call" or kind == "ron" or (kind == "turn" and data.tsumoEval != null)):
+	elif watch:
+		_watch_play(p)
+	if auto_a == null and not _auto and not watch and (kind == "call" or kind == "ron" or (kind == "turn" and data.tsumoEval != null)):
 		UI.buzz(30)
 	var a = await acted
-	if kind == "turn" and a.type == "discard" and not P.riichi and analysis != null:
+	if kind == "turn" and a.type == "discard" and not P.riichi and analysis != null and not watch:
 		stats.n += 1
 		if rec_tile() == a.k:
 			stats.match += 1
@@ -1225,6 +1246,35 @@ func _auto_after(p, a: Dictionary, sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
 	if pending == p:
 		_act(a)
+
+## AIにおまかせ：先生の答えを待ち、推奨を読める間を置いてから、そのとおりに打つ。途中で切られたら何もしない（人間の番に戻る）
+func _watch_play(p) -> void:
+	if p.kind != "ron" and mortal_res == null and not mortal_loading:
+		_ask_mortal(p)
+	while is_same(pending, p) and mortal_loading:
+		await get_tree().process_frame
+	var res = mortal_res   # 待つ間に手番が変わっていれば、下の is_same で捨てる
+	await get_tree().create_timer(0.6 + settings.speed * 1.5).timeout
+	if watch and is_same(pending, p):
+		_act(_watch_action(p, res))
+
+## 先生の答えをエンジンの行動に直す。和了れるなら和了（相手の AI と同じ）。答えが無い・使えないときは内蔵AI
+func _watch_action(p, res) -> Dictionary:
+	if p.kind == "ron":
+		return {"type": "ron"}
+	if p.kind == "call":
+		var c = Advice.call_plan(res, p.data)
+		if c != null:
+			return c.best.act
+		var r = G.aiCall(HUMAN, p.data.k, p.data.opts)
+		return r if r != null else {"type": "pass"}
+	if p.data.tsumoEval != null:
+		return {"type": "tsumo"}
+	var m = Advice.mortal_plan(res)
+	var a = null
+	if m != null:
+		a = G.checkAiAct(HUMAN, m.kan if m.kan != null else {"type": "discard", "k": m.k, "riichi": m.riichi, "red": m.get("red", false)})
+	return a if a != null else G.aiDiscard(HUMAN)
 
 ## 鳴き：Mortal判断。Mortal が鳴くと判断したときだけボタンを出す（聞けなければ通常どおり聞く）
 func _decide_call_by_mortal(p) -> void:
@@ -1277,6 +1327,9 @@ func _can_discard(k: int) -> bool:
 	return true
 
 func _on_tile(k: int, i: int) -> void:
+	if watch:
+		toast("AIにおまかせ中です。自分で打つときは、左下の「AIにおまかせ」を押してください。")
+		return
 	if pending != null and pending.kind == "turn":
 		_act({"type": "discard", "k": k, "riichi": riichi_mode, "red": board.red_at(i)})
 
@@ -1312,7 +1365,7 @@ func _turn_buttons() -> void:
 			b.append(["ロン（槍槓）" if d.get("chankan", false) else "ロン", {"type": "ron"}, "win"])
 			b.append(["見送る", {"type": "pass"}, ""])
 		"call":
-			if not (autos.call == "mortal" and mortal_loading):
+			if watch or not (autos.call == "mortal" and mortal_loading):
 				# Mortal の推奨度をボタンに添える（リーチのボタンと同じ）
 				var cp = Advice.call_plan(mortal_res, d) if settings.advice else null
 				var pcts := {}
@@ -1340,6 +1393,9 @@ func _set_buttons(list: Array) -> void:
 		var btn := Button.new()
 		btn.text = e[0]
 		btn.custom_minimum_size = Vector2(124, 60)
+		if watch:   # おまかせ中は推奨度を見せるだけ
+			btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			btn.focus_mode = Control.FOCUS_NONE
 		UI.style_button(btn, {"win": "primary", "riichi": "gold", "call": "call"}.get(e[2], ""), 24, 60)
 		var a = e[1]
 		btn.pressed.connect(func():
@@ -1383,6 +1439,10 @@ func _on_button(a) -> void:
 		return
 	_act(a)
 
+## --shot-when=mid の場面：残り 45 枚以下の自分の手番で、リーチの判断がないとき
+func _mid_turn() -> bool:
+	return pending != null and pending.kind == "turn" and analysis != null and not analysis.canRiichi and G.wall.size() <= 45
+
 ## --auto：自分の席も適当に打つ（画面確認と通しの動作確認用）
 func _auto_answer() -> void:
 	# 撮りたい場面では、撮り終わるまで答えない
@@ -1393,6 +1453,8 @@ func _auto_answer() -> void:
 			wait = 0.3
 		elif _shot_when == "riichi" and not (pending.kind == "turn" and analysis != null and analysis.canRiichi):
 			wait = 0.3
+		elif _shot_when == "mid":
+			wait = 8.0 if _mid_turn() else 0.3   # 推奨が出て手が落ち着くまで待つ
 	await get_tree().create_timer(wait).timeout
 	if pending == null:
 		return
@@ -1569,7 +1631,15 @@ func _show_result(label: String) -> void:
 	if _auto:
 		await get_tree().create_timer(3.0 if _shot_result else 1.0).timeout
 	else:
+		var tw: Tween = null
+		if watch:   # おまかせ中は、読める間を置いて自分で次へ
+			var g := G
+			tw = create_tween()
+			tw.tween_method(func(v: float): result_next.text = "%s（%d）" % [label, ceili(v)] if watch else label, WATCH_NEXT, 0.0, WATCH_NEXT)
+			tw.tween_callback(func(): if watch and g == G and result.visible: result_next.pressed.emit())
 		await result_next.pressed
+		if tw != null:
+			tw.kill()
 	result.hide()
 	_free_result_char()
 	if _stamp != null:
@@ -2174,6 +2244,7 @@ func _reveal_result(res: Dictionary) -> void:
 			await get_tree().create_timer(1.0 if spoke else 0.6).timeout
 
 signal _score_tapped
+const WATCH_NEXT := 8.0  ## AIにおまかせ中の和了・流局の結果：この秒数で次へ
 const AUTO_NEXT := 5.0   ## 点数の移動の画面：この秒数たったらタップしなくても次の局へ
 
 ## 点数の移動（和了でも流局でも）：4人の札を卓の並び（自分が下）に置き、払う人 → もらう人へ光の流れを引いて

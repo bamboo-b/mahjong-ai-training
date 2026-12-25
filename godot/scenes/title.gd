@@ -47,7 +47,7 @@ func _ready() -> void:
 	# 確認用の引数（--shot / --auto など）が付いていたら、タイトルを飛ばして卓へ
 	var args := OS.get_cmdline_user_args()
 	for a in args:
-		if a.begins_with("--shot") or a == "--auto":
+		if a.begins_with("--shot") or a in ["--auto", "--watch"]:
 			if not "--title" in args:
 				get_tree().change_scene_to_file.call_deferred(TABLE)
 				return
@@ -84,7 +84,7 @@ func _process(d: float) -> void:
 		logo.queue_redraw()
 		_apply_intro()
 	var st: String = MortalAI.status
-	status.text = "Mortal：" + (st if st != "" else "準備中…")
+	status.text = "Mortal：" + (st.get_slice("（読み込み", 0) if st != "" else "準備中…")   # 読み込みの ms は遊ぶ人には要らない
 	if st.begins_with("Mortal を読み込めません"):
 		status_dot.modulate = UI.DANGER
 	elif st.contains("計算"):
@@ -257,8 +257,14 @@ func _build() -> void:
 	add_child(menu)
 	var start := UI.make_button("対局をはじめる", _start, "primary", 30, 78.0)
 	start.custom_minimum_size.x = 400
-	start.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	menu.add_child(start)
+	var starts := HBoxContainer.new()
+	starts.alignment = BoxContainer.ALIGNMENT_CENTER
+	starts.add_theme_constant_override("separation", 16)
+	starts.add_child(start)
+	var see := UI.make_button("AIの対局を見る", _start.bind(true), "", 22, 78.0)
+	see.custom_minimum_size.x = 210
+	starts.add_child(see)
+	menu.add_child(starts)
 	var opts := HBoxContainer.new()
 	opts.alignment = BoxContainer.ALIGNMENT_CENTER
 	opts.add_theme_constant_override("separation", 36)
@@ -503,9 +509,10 @@ func _save_sel(key: String) -> void:
 	cf.save(SETTINGS_PATH)
 
 ## 黒へ 0.25 秒で落としてから卓へ。幕が押下を止めるので二度押しされない
-func _start() -> void:
+func _start(watch := false) -> void:
 	if _leaving:
 		return
+	get_tree().set_meta("watch", watch)   # 卓が始めに読む（自分の席も AI が打つ）
 	_leaving = true
 	UI.buzz()
 	fade.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -548,6 +555,7 @@ func _how_text() -> String:
 相手が引いてきた牌（手牌から少し離れて置かれる1枚）をそのまま切るのが「ツモ切り」、手の中の牌を切るのが「手出し」です。ツモ切りは右に離して置いた牌がそのまま河へ飛びます。手出しは手の中から牌が出て、そのあと離して置いていたツモ牌が手の中へ入ります。河では、ツモ切りの牌は少し暗く表示されます（設定でオフにすると、動きだけを見て覚える練習になります）。手出しは手が変わった印なので、テンパイが近いかを読む手がかりになります。
 
 [b][color=#e3b23c]左下のボタン[/color][/b]
+・AIにおまかせ：あなたの席も先生のAIが打ちます。推奨度を見ながら眺めて勉強できます（タイトルの「AIの対局を見る」でも同じ）。もう一度押すと、その場から自分で打てます
 ・自動和了：和了れるときに自動でツモ・ロン
 ・鳴きあり／鳴きなし／鳴き：Mortal：鳴ける牌が出たときに聞くかどうか（Mortal は Mortal が鳴くと判断したときだけ聞く）
 ・ツモ切り：引いた牌をそのまま切り続ける
